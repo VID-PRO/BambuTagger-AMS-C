@@ -23,10 +23,16 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # Injected by scripts/version.py into the firmware build (tag v1.2.4 ->
+      # firmware version 1.2.4). Branch pushes fall back to the nearest tag-dev.
+      AMS_C_VERSION: ${{ github.ref_name }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
