@@ -10,13 +10,46 @@ static const uint8_t BAMBU_KDF_SALT[16] = {
 static void hmacSHA256(const uint8_t* key, size_t kLen,
                        const uint8_t* data, size_t dLen,
                        uint8_t* out32) {
+  // Manual RFC 2104 HMAC over SHA-256 using the portable mbedtls_md_* hashing
+  // API. The legacy mbedtls_md_hmac_* wrappers are not available in every
+  // mbedTLS version shipped with newer Arduino-ESP32 cores.
+  const mbedtls_md_info_t* md = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+  if (!md) {
+    memset(out32, 0, 32);
+    return;
+  }
   mbedtls_md_context_t ctx;
   mbedtls_md_init(&ctx);
-  const mbedtls_md_info_t* md = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
-  mbedtls_md_setup(&ctx, md, 1);
-  mbedtls_md_hmac_starts(&ctx, key, kLen);
-  mbedtls_md_hmac_update(&ctx, data, dLen);
-  mbedtls_md_hmac_finish(&ctx, out32);
+  if (mbedtls_md_setup(&ctx, md, 0) != 0) {
+    mbedtls_md_free(&ctx);
+    memset(out32, 0, 32);
+    return;
+  }
+  uint8_t k[64];
+  memset(k, 0, sizeof(k));
+  if (kLen > 64) {
+    uint8_t kh[32];
+    mbedtls_md_starts(&ctx);
+    mbedtls_md_update(&ctx, key, kLen);
+    mbedtls_md_finish(&ctx, kh);
+    memcpy(k, kh, 32);
+  } else if (kLen > 0) {
+    memcpy(k, key, kLen);
+  }
+  uint8_t ipad[64], opad[64];
+  for (size_t i = 0; i < 64; i++) {
+    ipad[i] = k[i] ^ 0x36;
+    opad[i] = k[i] ^ 0x5c;
+  }
+  uint8_t inner[32];
+  mbedtls_md_starts(&ctx);
+  mbedtls_md_update(&ctx, ipad, sizeof(ipad));
+  if (dLen > 0) mbedtls_md_update(&ctx, data, dLen);
+  mbedtls_md_finish(&ctx, inner);
+  mbedtls_md_starts(&ctx);
+  mbedtls_md_update(&ctx, opad, sizeof(opad));
+  mbedtls_md_update(&ctx, inner, sizeof(inner));
+  mbedtls_md_finish(&ctx, out32);
   mbedtls_md_free(&ctx);
 }
 
