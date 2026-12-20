@@ -1,23 +1,53 @@
-# <img alt="logo" src="Logo/bambutagger.png" height="36" /> BambuTagger-AMS-C
+<p align="center">
+  <img src="Logo/klein.png" alt="BambuTagger" width="220">
+</p>
 
-Multi-spool NFC tag reader for Bambu Lab printers. Reads 4 Bambu Lab filament spool tags via RC522, displays live printer AMS tray data over MQTT, and sends RFID tag data to the printer/BMCU. Fully configurable via web interface with automatic AP fallback and OTA firmware updates.
-
-[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/G8M220JASY)
+<h1 align="center">BambuTagger-AMS-C</h1>
 
 <p align="center">
-<img src="Pics/tft01.jpg" width="400px" />
-<img src="Pics/pcb-c.png" width="400px"/>
+  <strong>Multi-spool NFC tag reader for Bambu Lab printers</strong><br>
+  4× RC522 · live AMS sync over MQTT · 240×240 TFT · embedded React/Vite web UI
 </p>
+
+<p align="center">
+  <a href="https://www.bambutagger.de"><img alt="BambuTagger" src="https://img.shields.io/badge/BambuTagger-Project-00C64D?style=flat-square"></a>
+  <img alt="Platform" src="https://img.shields.io/badge/Platform-ESP32-2D2D2D?style=flat-square">
+  <img alt="Framework" src="https://img.shields.io/badge/Framework-Arduino-2D2D2D?style=flat-square">
+  <img alt="Web UI" src="https://img.shields.io/badge/Web_UI-React_%2B_Vite-61DAFB?style=flat-square">
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/License-AGPL--3.0-blue?style=flat-square"></a>
+  <a href="https://ko-fi.com/bambutagger"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white"></a>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" alt="BambuTagger-AMS-C overview with NFC slot cards, climate readings, printer AMS trays and LED brightness" width="760"></a><br>
+  <sub><b>Web UI · Overview</b> — NFC slots, AMS trays, climate readings and LED brightness (demo mode).</sub>
+</p>
+
+> [!NOTE]
+> Independent community project — not affiliated with or endorsed by Bambu Lab. Bambu Lab trademarks and spool tag data formats are the property of their respective owners.
 
 ---
 
 ## Screenshots
 
-| Overview & NFC slots | Printer & MQTT |
-| --- | --- |
-| [![AMS-C overview with NFC slot cards, climate readings, printer AMS trays and LED brightness](docs/screenshots/overview.png)](docs/screenshots/overview.png) | [![Printer configuration with IP, access code, serial number, AMS unit and MQTT settings](docs/screenshots/printer.png)](docs/screenshots/printer.png) |
-| **Network & device name** | **Firmware & OTA** |
-| [![Network configuration with WiFi credentials, device name and hotspot info](docs/screenshots/network.png)](docs/screenshots/network.png) | [![Firmware page with device info, memory usage, GitHub release check and factory reset](docs/screenshots/firmware.png)](docs/screenshots/firmware.png) |
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/printer.png"><img src="docs/screenshots/printer.png" alt="Printer configuration with IP, access code, serial number, AMS unit and MQTT settings" width="380"></a><br>
+      <sub><b>Printer &amp; MQTT</b> — IP, access code, serial number, AMS unit and MQTT settings</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/network.png"><img src="docs/screenshots/network.png" alt="Network configuration with WiFi credentials, device name and hotspot info" width="380"></a><br>
+      <sub><b>Network &amp; device name</b> — WiFi credentials, device name (mDNS / hotspot SSID) and captive-portal info</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <a href="docs/screenshots/firmware.png"><img src="docs/screenshots/firmware.png" alt="Firmware page with device info, memory usage, GitHub release check and factory reset" width="380"></a><br>
+      <sub><b>Firmware &amp; OTA</b> — device info, memory, GitHub release check, OTA update and factory reset</sub>
+    </td>
+  </tr>
+</table>
 
 Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded web UI.
 
@@ -44,10 +74,17 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 
 ## Hardware
 
+<p align="center">
+  <img src="Pics/printer.png" alt="BambuTagger-AMS-C with printer" width="300">
+  <img src="Pics/status.png" alt="BambuTagger-AMS-C status view" width="300"><br>
+  <img src="Pics/tft01.jpg" alt="BambuTagger-AMS-C TFT display" width="300">
+  <img src="Pics/pcb-c.png" alt="BambuTagger-AMS-C PCB" width="300">
+</p>
+
 ### Bill of Materials
 
 | Component | Notes | Buy |
-|-----------|-------|-----
+|-----------|-------|------|
 | **ESP32** Dev Module | Base board | https://de.aliexpress.com/item/1005006589341221.html |
 | **4x RC522** RFID/NFC readers | SPI interface, shared bus | https://de.aliexpress.com/item/1005006233005745.html |
 | **4x WS2812** addressable LEDs | Daisy-chained, single data pin | https://de.aliexpress.com/item/32560280169.html |
@@ -143,7 +180,8 @@ pio run -e esp32-ams-c
 pio run -e esp32-ams-c -t upload --upload-port COM5
 ```
 
-> **Note:** The embedded web UI needs the `min_spiffs.csv` partition scheme
+> [!NOTE]
+> The embedded web UI needs the `min_spiffs.csv` partition scheme
 > (two 1.875 MB OTA slots). Existing devices flashed with the old default
 > partition table must be flashed once via USB with the new layout; afterwards
 > OTA updates work as usual.
@@ -384,7 +422,14 @@ Workflow at `GHActions/release.yml`:
 
 ---
 
-## License
+## License & Disclaimer
 
-This project is provided as-is for personal and educational use.  
-Bambu Lab trademarks and spool tag data formats are the property of Bambu Lab.
+This project is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see [LICENSE](LICENSE).
+
+Independent community project — not affiliated with or endorsed by Bambu Lab. Bambu Lab trademarks and spool tag data formats are the property of their respective owners. Use at your own risk; no warranty is provided.
+
+---
+
+<p align="center">
+  <sub>Built with ♥ for the 3D-printing community · <a href="https://www.bambutagger.de">bambutagger.de</a> · <a href="https://ko-fi.com/bambutagger">Support on Ko-fi</a></sub>
+</p>
