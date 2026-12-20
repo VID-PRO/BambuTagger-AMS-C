@@ -75,8 +75,6 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 ## Hardware
 
 <p align="center">
-  <img src="Pics/printer.png" alt="BambuTagger-AMS-C with printer" width="300">
-  <img src="Pics/status.png" alt="BambuTagger-AMS-C status view" width="300"><br>
   <img src="Pics/tft01.jpg" alt="BambuTagger-AMS-C TFT display" width="300">
   <img src="Pics/pcb-c.png" alt="BambuTagger-AMS-C PCB" width="300">
 </p>
