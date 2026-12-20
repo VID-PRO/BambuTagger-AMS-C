@@ -67,7 +67,7 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 | **Web UI** | Embedded React/Vite app in the BambuTagger-Knomi/Status style (German, demo mode, live status rail, slot & AMS cards, LED brightness, GitHub OTA, reboot/reset) |
 | **MQTT bridge** | Subscribes to printer status, publishes `ams_filament_setting` commands |
 | **WiFi** | Auto-STA on boot; AP fallback `192.168.4.1` with captive portal |
-| **OTA updates** | One-click firmware update from GitHub Releases with TFT progress bar |
+| **OTA updates** | GitHub-release one-click update and local firmware upload (`firmware.bin` / `.bin`) directly in the web UI, with TFT progress bar |
 | **CI/CD** | GitHub Actions: build on commit, release on version tags |
 
 ---
@@ -201,7 +201,7 @@ Module** with **Partition Scheme → Minimal SPIFFS**, and flash.
 
 **AP Details:**
 - **SSID**: Device name (default: `BambuTagger-AMS`)
-- **Security**: Open (no password)
+- **Security**: WPA2 (password `987654321`)
 - **IP**: `192.168.4.1`
 - **Captive portal**: DNS redirects all domains to the config page
 
@@ -231,6 +231,7 @@ and offers **Gerät verbinden** to point it at a device on the network.
 | `GET/POST /api/led/brightness` | Read / set LED brightness (`{ "value": 0-255 }`) |
 | `POST /api/scan`, `/api/send`, `/api/sync`, `/api/ams-get-rfid?tray=N` | Slot rescan, send spool data, request printer status, request AMS RFID |
 | `GET /api/ota-check`, `POST /api/ota` | GitHub release check / OTA update |
+| `POST /api/ota/upload` | Local firmware upload (multipart field `firmware`), flashes and reboots with TFT progress |
 | `POST /api/system/reboot`, `/api/system/reset` | Reboot / factory reset (`{ "confirm": "RESET" }`) |
 
 ---
@@ -400,7 +401,7 @@ Known material IDs: PLA=38219, PETG=38256, ABS=20562, etc.
 
 - **Button**: "Update Firmware" on Status page (shows "Update to vX.Y.Z" or "up to date")
 - **Overlay**: full-screen progress overlay with spinner, status text, progress bar
-- **Endpoint**: `POST /api/ota` triggers update, `GET /api/ota-check` checks for newer version
+- **Endpoint**: `POST /api/ota` triggers GitHub update, `GET /api/ota-check` checks for newer version, `POST /api/ota/upload` accepts a local firmware file (multipart field `firmware`)
 - Downloads latest `.ino.bin` from GitHub Releases, flashes via `Update.h`
 - 3 retry attempts with 5s stall detection, fresh HTTP client per attempt
 - TFT shows "Checking version..." → "Downloading..." → "Flashing..." with percentage

@@ -8,6 +8,7 @@ import type { ReleaseInfo } from '../lib/types';
 
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 type GhPhase = 'idle' | 'checking' | 'starting' | 'installing' | 'done' | 'error';
+type UpPhase = 'idle' | 'uploading' | 'installing' | 'done' | 'error';
 
 const normVer = (v: string) => v.replace(/^v/i, '');
 
@@ -18,6 +19,11 @@ export function FirmwarePage() {
   const [release, setRelease] = useState<ReleaseInfo | null>(null);
   const [ghPhase, setGhPhase] = useState<GhPhase>('idle');
   const [ghError, setGhError] = useState<string | null>(null);
+  const [upFile, setUpFile] = useState<File | null>(null);
+  const [upPhase, setUpPhase] = useState<UpPhase>('idle');
+  const [upPct, setUpPct] = useState(0);
+  const [upError, setUpError] = useState<string | null>(null);
+  const [upDoneSize, setUpDoneSize] = useState<number | null>(null);
 
   const [rebootOpen, setRebootOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
@@ -54,8 +60,49 @@ export function FirmwarePage() {
   const m = s.meta;
   const heapUsed = m.heapTotal - m.heapFree;
   const psramUsed = m.psramTotal - m.psramFree;
-  const busy = ghPhase === 'starting' || ghPhase === 'installing';
+  const busyGh = ghPhase === 'starting' || ghPhase === 'installing';
+  const busyUp = upPhase === 'uploading' || upPhase === 'installing';
+  const busy = busyGh || busyUp;
   const hasUpdate = Boolean(release?.newer && release?.latest);
+
+  const installFromFile = async () => {
+    const backend = k.backend;
+    if (!backend || !upFile || busyUp) return;
+    if (!/\.bin$/i.test(upFile.name)) {
+      setUpError('Bitte eine Firmware-Datei mit der Endung .bin auswählen.');
+      setUpPhase('error');
+      return;
+    }
+    setUpError(null);
+    setUpDoneSize(null);
+    setUpPct(0);
+    setUpPhase('uploading');
+    try {
+      const res = await k.uploadFirmware(upFile, (p) => setUpPct(p));
+      setUpPct(100);
+      setUpPhase('installing');
+      await sleep(1500);
+      const t0 = Date.now();
+      let sawOffline = false;
+      while (Date.now() - t0 < 120000) {
+        try {
+          await backend.getStatus();
+          if (sawOffline || k.mode === 'demo') break;
+        } catch {
+          sawOffline = true;
+        }
+        await sleep(800);
+      }
+      await k.refresh();
+      setUpDoneSize(res.size ?? upFile.size);
+      setUpPhase('done');
+      k.toast('Firmware-Update per Upload erfolgreich abgeschlossen', 'ok');
+    } catch (e) {
+      setUpError(e instanceof Error ? e.message : String(e));
+      setUpPhase('error');
+      void k.refresh();
+    }
+  };
 
   const installFromGithub = async () => {
     const backend = k.backend;
@@ -258,6 +305,68 @@ export function FirmwarePage() {
           <div className="callout-body">
             <div className="callout-text">
               Die Firmware wird von GitHub (<code>{m.repo}</code>) geladen, auf dem Gerät geprüft und in die OTA-Partition geschrieben. Nach erfolgreichem Update startet das AMS-C automatisch neu.
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      <Card
+        eyebrow="LOKALE FIRMWARE"
+        title="Firmware-Datei hochladen"
+        subtitle="Spielt eine gebaute firmware.bin direkt über WLAN ein – ohne GitHub und ohne USB-Kabel."
+        action={upPhase === 'done' ? <Badge tone="accent" dot>Aktualisiert</Badge> : undefined}
+      >
+        <div className="ota-file-row">
+          <input
+            className="ota-file-input"
+            type="file"
+            accept=".bin,application/octet-stream"
+            disabled={busy}
+            onChange={(e) => {
+              setUpFile(e.target.files?.[0] ?? null);
+              setUpError(null);
+              setUpDoneSize(null);
+              if (upPhase === 'done' || upPhase === 'error') {
+                setUpPhase('idle');
+                setUpPct(0);
+              }
+            }}
+          />
+          <Button
+            icon={<FileUp size={16} />}
+            onClick={() => void installFromFile()}
+            loading={busyUp}
+            disabled={busy || !upFile}
+          >
+            {busyUp ? (upPhase === 'uploading' ? `Upload läuft … ${upPct}%` : 'Update läuft …') : 'Firmware hochladen'}
+          </Button>
+        </div>
+        {(upPhase === 'uploading' || upPhase === 'installing') && (
+          <div className="ota-progress">
+            <div className="slider-head">
+              <span className="field-label">
+                {upPhase === 'uploading'
+                  ? `Firmware wird übertragen … ${upPct}%`
+                  : 'Firmware wird geschrieben, AMS-C startet neu …'}
+              </span>
+              <span className="slider-value">{upPct}%</span>
+            </div>
+            <ProgressBar value={upPct} tone="accent" />
+          </div>
+        )}
+        {upError && (
+          <Callout tone="danger" title="Update fehlgeschlagen">{upError}</Callout>
+        )}
+        {upPhase === 'done' && (
+          <Callout tone="success" title="Update abgeschlossen">
+            Die Firmware{upDoneSize ? ` (${formatBytes(upDoneSize)})` : ''} wurde geschrieben und das AMS-C ist neu gestartet. Einstellungen bleiben erhalten.
+          </Callout>
+        )}
+        <div className="callout callout-info">
+          <span className="callout-icon"><FileUp size={16} /></span>
+          <div className="callout-body">
+            <div className="callout-text">
+              Die Datei wird per <code>POST /api/ota/upload</code> an das AMS-C übertragen und in die freie OTA-Partition geschrieben. Der Fortschritt erscheint auch auf dem TFT.
             </div>
           </div>
         </div>

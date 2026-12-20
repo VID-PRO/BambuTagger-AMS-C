@@ -37,6 +37,7 @@ interface AmscContextValue {
   requestRfid(tray: number): Promise<void>;
   checkRelease(): Promise<ReleaseInfo>;
   updateFromGithub(): Promise<ActionResponse>;
+  uploadFirmware(file: File, onProgress?: (pct: number) => void): Promise<{ size?: number }>;
   reboot(): Promise<void>;
   factoryReset(): Promise<void>;
   connectRemote(url: string): Promise<boolean>;
@@ -288,6 +289,10 @@ export function AmscProvider({ children }: { children: React.ReactNode }) {
 
   const checkRelease = useCallback(() => requireBackend().checkRelease(), [requireBackend]);
   const updateFromGithub = useCallback(() => requireBackend().updateFromGithub(), [requireBackend]);
+  const uploadFirmware = useCallback(
+    (file: File, onProgress?: (pct: number) => void) => requireBackend().uploadFirmware(file, onProgress),
+    [requireBackend],
+  );
 
   const reboot = useCallback(async () => {
     const b = requireBackend();
@@ -371,6 +376,7 @@ export function AmscProvider({ children }: { children: React.ReactNode }) {
       requestRfid,
       checkRelease,
       updateFromGithub,
+      uploadFirmware,
       reboot,
       factoryReset,
       connectRemote,
@@ -395,6 +401,7 @@ export function AmscProvider({ children }: { children: React.ReactNode }) {
       requestRfid,
       checkRelease,
       updateFromGithub,
+      uploadFirmware,
       reboot,
       factoryReset,
       connectRemote,

@@ -246,6 +246,15 @@ export class MockBackend implements Backend {
     return { ok: true, message: 'OTA update started' };
   }
 
+  async uploadFirmware(file: File, onProgress?: (pct: number) => void): Promise<{ size?: number }> {
+    const steps = 10;
+    for (let i = 1; i <= steps; i++) {
+      await sleep(90);
+      onProgress?.(Math.round((i / steps) * 100));
+    }
+    return { size: file.size };
+  }
+
   async reboot(): Promise<void> {
     await sleep(200);
     this.startedAt = Date.now();

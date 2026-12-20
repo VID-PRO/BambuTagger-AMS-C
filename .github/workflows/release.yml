@@ -33,6 +33,20 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build web UI
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Embed web assets
+        run: python scripts/embed_web.py
+
       - name: Cache PlatformIO packages
         uses: actions/cache@v4
         with:

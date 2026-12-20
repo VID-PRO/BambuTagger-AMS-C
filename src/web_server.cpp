@@ -1,13 +1,89 @@
 #include <functional>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
+#include <Update.h>
 #include "web_server.h"
 #include "web_assets.h"
+#include "display/display_manager.h"
 
 extern float bmeTemp;
 extern float bmeHumidity;
 extern bool bmeOk;
 extern bool apMode;
+extern DisplayManager displayManager;
+
+// ── Local firmware upload (/api/ota/upload, multipart field "firmware") ──
+static bool     otaUpActive  = false;
+static bool     otaUpOk      = false;
+static uint32_t otaUpSize    = 0;
+static int      otaUpLastPct = -1;
+static String   otaUpError;
+
+void WebInterface::handleOtaUpload() {
+  HTTPUpload &up = server->upload();
+  if (up.status == UPLOAD_FILE_START) {
+    otaUpOk = false; otaUpSize = 0; otaUpLastPct = -1; otaUpError = "";
+    otaUpActive = true;
+    displayManager.showOtaProgress("OTA Update", "Web Upload", "Firmware empfangen...", 0);
+    if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
+      otaUpError = String("begin: ") + Update.errorString();
+      otaUpActive = false;
+      displayManager.showOtaProgress("OTA Failed!", otaUpError.c_str(), "", 0);
+    }
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    if (!otaUpActive) return;
+    if (Update.write(up.buf, up.currentSize) != up.currentSize) {
+      otaUpError = String("write: ") + Update.errorString();
+      Update.abort();
+      otaUpActive = false;
+      displayManager.showOtaProgress("OTA Failed!", otaUpError.c_str(), "", 0);
+      return;
+    }
+    otaUpSize += up.currentSize;
+    if (up.totalSize > 0) {
+      int pct = (int)(((uint64_t)otaUpSize * 100ULL) / up.totalSize);
+      if (pct > 99) pct = 99;
+      if (pct != otaUpLastPct && (pct % 5 == 0 || otaUpLastPct < 0)) {
+        otaUpLastPct = pct;
+        char buf[24];
+        snprintf(buf, sizeof(buf), "%d%%", pct);
+        displayManager.showOtaProgress("OTA Update", "Web Upload", buf, pct);
+      }
+    }
+  } else if (up.status == UPLOAD_FILE_END) {
+    if (!otaUpActive) return;
+    if (up.totalSize > 0) otaUpSize = up.totalSize;
+    if (Update.end(true)) {
+      otaUpOk = true;
+      otaUpActive = false;
+      displayManager.showOtaProgress("Update OK", "Rebooting...", "", 100);
+    } else {
+      otaUpError = String("end: ") + Update.errorString();
+      otaUpActive = false;
+      displayManager.showOtaProgress("OTA Failed!", otaUpError.c_str(), "", 0);
+    }
+  } else if (up.status == UPLOAD_FILE_ABORTED) {
+    if (otaUpActive) { Update.abort(); otaUpActive = false; }
+    otaUpError = "Upload abgebrochen";
+    displayManager.showOtaProgress("OTA Failed!", "Upload aborted", "", 0);
+  }
+  delay(1);
+}
+
+void WebInterface::handleOtaUploadDone() {
+  DynamicJsonDocument doc(256);
+  if (otaUpOk) {
+    doc["ok"] = true;
+    doc["reboot"] = true;
+    doc["size"] = otaUpSize;
+    sendJsonResponse(doc, 200);
+    rebootAt = millis() + 1500;
+  } else {
+    doc["ok"] = false;
+    doc["error"] = otaUpError.length() ? otaUpError : String("Keine Firmware-Datei empfangen");
+    sendJsonResponse(doc, 400);
+  }
+}
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -103,6 +179,8 @@ void WebInterface::setupRoutes() {
   server->on("/api/sync", HTTP_POST, std::bind(&WebInterface::handleSync, this));
   server->on("/api/ota", HTTP_POST, std::bind(&WebInterface::handleOta, this));
   server->on("/api/ota-check", HTTP_GET, std::bind(&WebInterface::handleOtaCheck, this));
+  server->on("/api/ota/upload", HTTP_POST, std::bind(&WebInterface::handleOtaUploadDone, this),
+             std::bind(&WebInterface::handleOtaUpload, this));
   server->on("/api/ams-get-rfid", HTTP_POST, std::bind(&WebInterface::handleAmsGetRfid, this));
   server->on("/api/version", HTTP_GET, std::bind(&WebInterface::handleVersion, this));
   server->on("/api/led/brightness", HTTP_GET, std::bind(&WebInterface::handleLedGet, this));

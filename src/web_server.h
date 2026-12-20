@@ -31,6 +31,8 @@ private:
   void handleSync();
   void handleOta();
   void handleOtaCheck();
+  void handleOtaUpload();
+  void handleOtaUploadDone();
   void handleAmsGetRfid();
   void handleVersion();
   void handleLedGet();

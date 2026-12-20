@@ -262,7 +262,7 @@ void connectWiFi() {
 void startCaptivePortal() {
   apMode = true;
   WiFi.mode(WIFI_AP);
-  WiFi.softAP(cfg.deviceName, NULL);
+  WiFi.softAP(cfg.deviceName, AP_PASSWORD);
   delay(100);
 
   IPAddress apIP(192, 168, 4, 1);
@@ -273,7 +273,9 @@ void startCaptivePortal() {
 
   Serial.print(F("AP started: "));
   Serial.print(cfg.deviceName);
-  Serial.println(F(" (open)"));
+  Serial.print(F(" (WPA2, password "));
+  Serial.print(F(AP_PASSWORD));
+  Serial.println(F(")"));
   Serial.println(F("Connect and visit http://192.168.4.1"));
 
   char apMsg1[32];
@@ -281,7 +283,7 @@ void startCaptivePortal() {
   char apMsg3[32];
   snprintf(apMsg1, sizeof(apMsg1), "WiFi: %s", cfg.deviceName);
   snprintf(apMsg2, sizeof(apMsg2), "IP: 192.168.4.1");
-  snprintf(apMsg3, sizeof(apMsg3), "Configure WiFi");
+  snprintf(apMsg3, sizeof(apMsg3), "PW: %s", AP_PASSWORD);
   displayManager.showOtaProgress(apMsg1, apMsg2, apMsg3);
 }
 

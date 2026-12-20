@@ -97,12 +97,12 @@ export function NetworkPage() {
           <MetaRow label="Gerätename" value={s.deviceName} />
           <MetaRow label="Hotspot" value={apActive ? `Aktiv · ${s.deviceName}` : 'Inaktiv'} />
           <MetaRow label="Hotspot-IP" value={apActive ? s.ipAddress || '192.168.4.1' : '192.168.4.1'} mono />
-          <MetaRow label="Hotspot-Sicherheit" value="Offen (kein Passwort)" />
+          <MetaRow label="Hotspot-Sicherheit" value="WPA2 (Passwort 987654321)" />
           <MetaRow label="Modus" value={s.wifiConnected ? 'WLAN (STA)' : apActive ? 'Hotspot (AP)' : 'Offline'} />
         </div>
         {apActive && (
           <Callout tone="info" title="So erreichst du das AMS-C im Hotspot-Modus">
-            Verbinde dein Gerät mit dem WLAN <strong>{s.deviceName}</strong> (offen) und öffne <code>http://{s.ipAddress || '192.168.4.1'}</code> im Browser.
+            Verbinde dein Gerät mit dem WLAN <strong>{s.deviceName}</strong> (Passwort <code>987654321</code>) und öffne <code>http://{s.ipAddress || '192.168.4.1'}</code> im Browser.
           </Callout>
         )}
         {s.wifiConnected && (

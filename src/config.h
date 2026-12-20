@@ -5,6 +5,7 @@
 #include <Preferences.h>
 
 #define FIRMWARE_VERSION "1.2.3"
+#define AP_PASSWORD "987654321"   // WPA2 password of the setup hotspot (cfg.deviceName)
 #define OTA_REPO "VID-PRO/BambuTagger-AMS-C"
 
 #define NUM_SLOTS 4
