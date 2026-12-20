@@ -20,7 +20,8 @@ public:
 
 private:
   void handleRoot();
-  void handleFavicon();
+  void handleNotFound();
+  void handleMeta();
   void handleStatus();
   void handleAmsStatus();
   void handleConfigGet();
@@ -34,7 +35,14 @@ private:
   void handleVersion();
   void handleLedGet();
   void handleLedPost();
+  void handleReboot();
+  void handleReset();
+  void addCommonHeaders();
+  void serveAsset(const char* path);
+  void addMetaJson(JsonObject o);
+  void addConfigJson(JsonObject root, uint8_t ledBrightness);
   void sendJsonResponse(JsonDocument &doc, int code = 200);
+  void sendError(int code, const char* error);
   void setupRoutes();
 
   WebServer* server;
@@ -48,6 +56,7 @@ private:
   String ipAddress;
   bool mqttStatus;
   bool printerOnlineStatus;
+  unsigned long rebootAt;
 };
 
 #endif

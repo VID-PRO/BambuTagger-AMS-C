@@ -24,7 +24,7 @@ Multi-spool NFC tag reader for Bambu Lab printers. Reads 4 Bambu Lab filament sp
 | **BMCU support** | Sends `ams_filament_setting` with correct `tray_type`, `tray_color`, `nozzle_temp_min/max` |
 | **TFT display** | 240×240 1.3" ST7789VW with boot splash, live AMS tray data, OTA progress, BME280 temp/humidity |
 | **LEDs** | 4x WS2812 addressable LEDs with per-slot color from printer AMS tray data |
-| **Web UI** | 3-tab SPA: Status (merged slots + color swatches), Printer Config, WiFi Config |
+| **Web UI** | Embedded React/Vite app in the BambuTagger-Knomi/Status style (German, demo mode, live status rail, slot & AMS cards, LED brightness, GitHub OTA, reboot/reset) |
 | **MQTT bridge** | Subscribes to printer status, publishes `ams_filament_setting` commands |
 | **WiFi** | Auto-STA on boot; AP fallback `192.168.4.1` with captive portal |
 | **OTA updates** | One-click firmware update from GitHub Releases with TFT progress bar |
@@ -110,17 +110,37 @@ Multi-spool NFC tag reader for Bambu Lab printers. Reads 4 Bambu Lab filament sp
 |---------|-------|
 | Board | **ESP32 Dev Module** |
 | Flash Size | **4 MB** |
-| Partition Scheme | **Default 4MB with spiffs** |
+| Partition Scheme | **Minimal SPIFFS (1.9MB APP with OTA / 190KB SPIFFS)** (`min_spiffs.csv`) |
 | Upload Speed | 921600 |
 | Monitor Speed | **115200** |
 
 ### Building
 
-1. Install **ESP32 board package** (≥ 3.x):  
-   File → Preferences → Additional Board Manager URLs:  
-   `https://espressif.github.io/arduino-esp32/package_esp32_index.json`
-2. Install libraries listed above via **Tools → Manage Libraries**.
-3. Open `BambuTagger-AMS-C.ino`, select **ESP32 Dev Module**, and upload.
+The web UI in `web/` is a React + TypeScript + Vite app. Its production build is
+gzip-compressed and embedded into the firmware by `scripts/embed_web.py`
+(generating `src/ui/web_assets.h` / `src/ui/web_assets.cpp`).
+
+```bash
+# 1. Build the web UI and embed it
+cd web
+npm install
+npm run build
+cd ..
+python scripts/embed_web.py
+
+# 2. Build and flash with PlatformIO (partition table: min_spiffs.csv)
+pio run -e esp32-ams-c
+pio run -e esp32-ams-c -t upload --upload-port COM5
+```
+
+> **Note:** The embedded web UI needs the `min_spiffs.csv` partition scheme
+> (two 1.875 MB OTA slots). Existing devices flashed with the old default
+> partition table must be flashed once via USB with the new layout; afterwards
+> OTA updates work as usual.
+
+For Arduino IDE: install the **ESP32 board package** (≥ 3.x), install the
+libraries listed above, copy `src/` into the sketch folder, select **ESP32 Dev
+Module** with **Partition Scheme → Minimal SPIFFS**, and flash.
 
 ---
 
@@ -143,13 +163,29 @@ Multi-spool NFC tag reader for Bambu Lab printers. Reads 4 Bambu Lab filament sp
 
 ## Web Interface
 
-Open a browser to the ESP32's IP (shown on TFT), or `http://192.168.4.1` in AP mode.
+Open a browser to `http://<device-name>.local` (default `http://BambuTagger-AMS.local`) or the ESP32's IP (shown on the TFT), or `http://192.168.4.1` in AP mode.
 
-| Tab | Description |
-|-----|-------------|
-| **Status** | Merged slot status with AMS data + scanned tag data, color swatches, printer AMS cards, OTA button |
-| **Printer Config** | Printer IP, Port (8883), Access Code, Serial Number, AMS Unit selector (A/B/C/D), MQTT settings |
-| **WiFi Config** | SSID, Password, Device Name |
+| Page | Hash route | Description |
+|------|------------|-------------|
+| **Übersicht** | `#/` | Connection status, BME280 climate, 4 NFC slot cards (color, material, UID, remaining grams, batch), printer AMS units with trays, scan/send/sync actions, LED brightness |
+| **Drucker** | `#/printer` | Printer IP, port, access code, serial, AMS unit (A–D), MQTT enabled/TLS/interval, TFT layout |
+| **Netzwerk** | `#/network` | WLAN SSID/password, device name (mDNS / hotspot SSID), captive-portal info |
+| **Firmware** | `#/firmware` | Device info, memory, GitHub release check + OTA update, reboot, factory reset |
+
+The interface starts in demo mode when no device answers (or with `?demo=1`)
+and offers **Gerät verbinden** to point it at a device on the network.
+
+### HTTP API (excerpt)
+
+| Method & path | Description |
+|---------------|-------------|
+| `GET /api/meta` | Device info (version, chip, MAC, memory) |
+| `GET /api/status` | Live status (slots, AMS units/trays, BME280, connection state) |
+| `GET /api/config` / `POST /api/config` | Read / update config as nested JSON (`printer`, `wifi`, `display`, `led`) |
+| `GET/POST /api/led/brightness` | Read / set LED brightness (`{ "value": 0-255 }`) |
+| `POST /api/scan`, `/api/send`, `/api/sync`, `/api/ams-get-rfid?tray=N` | Slot rescan, send spool data, request printer status, request AMS RFID |
+| `GET /api/ota-check`, `POST /api/ota` | GitHub release check / OTA update |
+| `POST /api/system/reboot`, `/api/system/reset` | Reboot / factory reset (`{ "confirm": "RESET" }`) |
 
 ---
 

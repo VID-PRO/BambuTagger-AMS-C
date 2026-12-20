@@ -1,0 +1,46 @@
+/** Formatting helpers shared by the pages. */
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function formatUptime(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return `${d} T ${h} Std`;
+  if (h > 0) return `${h} Std ${m} Min`;
+  return `${m} Min ${s % 60} Sek`;
+}
+
+export function normalizeHex(hex: string | undefined | null): string | null {
+  if (!hex) return null;
+  let h = hex.trim();
+  if (!h) return null;
+  if (h.startsWith('#')) h = h.slice(1);
+  if (h.length === 8) h = h.slice(0, 6);
+  if (h.length !== 6 || !/^[0-9a-fA-F]{6}$/.test(h)) return null;
+  return `#${h.toLowerCase()}`;
+}
+
+export function formatTemp(value: number | undefined | null): string {
+  if (value === undefined || value === null || !Number.isFinite(value)) return '—';
+  return `${(Math.round(value * 10) / 10).toFixed(1)} °C`;
+}
+
+export function formatHumidity(value: number | undefined | null): string {
+  if (value === undefined || value === null || !Number.isFinite(value)) return '—';
+  return `${Math.round(value)} %`;
+}
+
+export function remainPercent(slot: { remain?: number; remainingGrams?: number; totalGrams?: number }): number | null {
+  if (slot.remain && slot.remain > 0) return Math.min(100, Math.round(slot.remain));
+  if (slot.remainingGrams && slot.totalGrams && slot.totalGrams > 0) {
+    return Math.min(100, Math.round((slot.remainingGrams / slot.totalGrams) * 100));
+  }
+  return null;
+}
