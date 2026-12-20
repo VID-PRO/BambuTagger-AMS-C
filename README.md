@@ -13,6 +13,18 @@ Multi-spool NFC tag reader for Bambu Lab printers. Reads 4 Bambu Lab filament sp
 
 ---
 
+## Screenshots
+
+| Overview & NFC slots | Printer & MQTT |
+| --- | --- |
+| [![AMS-C overview with NFC slot cards, climate readings, printer AMS trays and LED brightness](docs/screenshots/overview.png)](docs/screenshots/overview.png) | [![Printer configuration with IP, access code, serial number, AMS unit and MQTT settings](docs/screenshots/printer.png)](docs/screenshots/printer.png) |
+| **Network & device name** | **Firmware & OTA** |
+| [![Network configuration with WiFi credentials, device name and hotspot info](docs/screenshots/network.png)](docs/screenshots/network.png) | [![Firmware page with device info, memory usage, GitHub release check and factory reset](docs/screenshots/firmware.png)](docs/screenshots/firmware.png) |
+
+Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded web UI.
+
+---
+
 ## Features
 
 | Category | Details |
