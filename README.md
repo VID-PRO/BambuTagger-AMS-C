@@ -62,7 +62,7 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 | **Tag parsers** | TigerTag v2.1 binary, OpenTag3D MIME binary, OpenSpool JSON, SpoolEase NDEF URI, nested NDEF recursion |
 | **Live AMS sync** | Reads tray data (material, color, type) from printer over MQTT |
 | **BMCU support** | Sends `ams_filament_setting` with correct `tray_type`, `tray_color`, `nozzle_temp_min/max` |
-| **TFT display** | 240×240 1.3" ST7789VW with boot splash, live AMS tray data, OTA progress, BME280 temp/humidity |
+| **TFT display** | 240×240 1.3" ST7789VW with boot splash, live AMS tray data, OTA progress, BME280 temp/humidity; dark BambuTagger/SpoolBuddy colour scheme (`#1A1A1A`, `#2D2D2D`, `#3D3D3D`, `#00C64D`) |
 | **LEDs** | 4x WS2812 addressable LEDs with per-slot color from printer AMS tray data |
 | **Web UI** | Embedded React/Vite app in the BambuTagger-Knomi/Status style (German, demo mode, live status rail, slot & AMS cards, LED brightness, GitHub OTA, reboot/reset) |
 | **MQTT bridge** | Subscribes to printer status, publishes `ams_filament_setting` commands |
@@ -75,8 +75,8 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 ## Hardware
 
 <p align="center">
-  <img src="Pics/tft01.jpg" alt="BambuTagger-AMS-C TFT display" width="300">
-  <img src="Pics/pcb-c.png" alt="BambuTagger-AMS-C PCB" width="300">
+  <img src="docs/images/display/vertical.png" alt="BambuTagger-AMS-C TFT display" width="300">
+  <img src="docs/images/display/grid.png" alt="BambuTagger-AMS-C TFT display" width="300">
 </p>
 
 ### Bill of Materials
@@ -237,19 +237,46 @@ and offers **Gerät verbinden** to point it at a device on the network.
 
 ## TFT Display (240×240 1.3" ST7789VW)
 
+The display uses the dark BambuTagger/SpoolBuddy colour scheme: `#1A1A1A` background, `#2D2D2D` status bar, `#3D3D3D` separators, `#F5F5F5` text, `#00C64D` green accent, `#E0A030` amber warnings and `#F44336` red errors.
+
 ```
 ┌────────────────────────────────────────┐
-│ Device Name                      WiFi  │  ← status bar (white bg)
+│ Device Name                      WiFi  │  ← status bar (#2D2D2D, white text)
 ├────────────────────────────────────────┤
-│ 1: PLA          [■] #C0C0C0FF   100%   │  ← color swatch + percentage
+│ 1: PLA          [■] #FF6C2FFF   100%   │  ← colour swatch + percentage
 │ 2: empty                               │
 │ 3: empty                               │
 │ 4: empty                               │
 ├────────────────────────────────────────┤
-│ 22C        45%                         │  ← BME280 (orange/blue)
+│ 24C        35%                         │  ← BME280 (green/amber/red)
 │ MQTT:OK                         PTR:OK │  ← status line
 └────────────────────────────────────────┘
 ```
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/images/display/grid.png"><img src="docs/images/display/grid.png" alt="AMS-C 240x240 TFT slot grid with dark background, green accents, colour swatches, hex codes and remaining percentages" width="240"></a><br>
+      <sub><b>Slot grid</b> — four NFC spools with colour swatch, hex code and remaining percentage</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/images/display/printer-ams.png"><img src="docs/images/display/printer-ams.png" alt="AMS-C TFT printer AMS mode with live tray materials, colours and remaining percentages" width="240"></a><br>
+      <sub><b>Printer AMS mode</b> — live AMS trays synced over MQTT with material, colour and remaining percentage</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/images/display/vertical.png"><img src="docs/images/display/vertical.png" alt="AMS-C TFT vertical layout with four colour columns, vertical material labels and percentage bars" width="240"></a><br>
+      <sub><b>Vertical layout</b> — four colour columns with percentage bars and labels</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/images/display/ota.png"><img src="docs/images/display/ota.png" alt="AMS-C TFT OTA update progress screen with status bar, progress bar, percentage and footer" width="240"></a><br>
+      <sub><b>OTA progress</b> — update status, progress bar and percentage with header/footer preserved</sub>
+    </td>
+  </tr>
+</table>
+
+Display screenshots show the 240×240 on-device UI layout (demo data); the firmware renders the live screens with the dark BambuTagger/SpoolBuddy palette above.
 
 OTA progress shown on TFT with header/footer preserved:  
 "OTA Update" → "Downloading..." → "Flashing... 45%" → auto-reboot
