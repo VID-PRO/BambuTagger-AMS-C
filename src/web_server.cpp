@@ -10,6 +10,10 @@
 extern float bmeTemp;
 extern float bmeHumidity;
 extern bool bmeOk;
+extern int8_t bmeSda;
+extern int8_t bmeScl;
+extern uint8_t bmeAddr;
+extern char bmeDiag[128];
 extern bool apMode;
 extern DisplayManager displayManager;
 
@@ -385,6 +389,10 @@ void WebInterface::handleStatus() {
   doc["printerOnline"] = printerOnlineStatus;
   doc["mqttEnabled"] = config->mqttEnabled;
   doc["bmeOk"] = bmeOk;
+  doc["bmeSda"] = bmeSda;
+  doc["bmeScl"] = bmeScl;
+  doc["bmeAddr"] = bmeAddr;
+  doc["bmeDiag"] = bmeDiag;
   if (bmeOk) {
     doc["temperature"] = bmeTemp;
     doc["humidity"] = bmeHumidity;

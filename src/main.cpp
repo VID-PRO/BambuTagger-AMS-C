@@ -45,6 +45,10 @@ Adafruit_BME280 bme;
 float bmeTemp = 0;
 float bmeHumidity = 0;
 bool bmeOk = false;
+int8_t bmeSda = -1;
+int8_t bmeScl = -1;
+uint8_t bmeAddr = 0;
+char bmeDiag[128] = "not probed";
 
 bool wifiConnected = false;
 bool apMode = false;
@@ -84,13 +88,52 @@ void setup() {
   displayManager.setLayout(cfg.layoutVertical);
   delay(2000);
 
-  Wire.begin();
-  bmeOk = bme.begin(0x76);
-  if (!bmeOk) bmeOk = bme.begin(0x77);
+  // Probe both I2C pin orientations and both BME280 addresses. The README /
+  // PCB wiring uses SCL=GPIO21, SDA=GPIO22, which is swapped relative to the
+  // ESP32 Wire default (SDA=21, SCL=22).
+  bmeOk = false;
+  {
+    const int8_t sdaPins[2] = { 21, 22 };
+    const int8_t sclPins[2] = { 22, 21 };
+    bmeDiag[0] = '\0';
+    for (int p = 0; p < 2; p++) {
+      int sda = sdaPins[p], scl = sclPins[p];
+      Wire.end();
+      delay(5);
+      pinMode(sda, INPUT_PULLUP);
+      pinMode(scl, INPUT_PULLUP);
+      delay(2);
+      int sdaIdle = digitalRead(sda);
+      int sclIdle = digitalRead(scl);
+      Wire.begin(sda, scl);
+      Wire.setClock(100000);
+      Wire.setTimeOut(10);
+      delay(5);
+      char part[40];
+      snprintf(part, sizeof(part), "%sS%d/%d L%d%d:", p ? " " : "", sda, scl, sdaIdle, sclIdle);
+      strncat(bmeDiag, part, sizeof(bmeDiag) - strlen(bmeDiag) - 1);
+      int ackCount = 0;
+      for (uint8_t addr = 0x08; addr <= 0x77; addr++) {
+        Wire.beginTransmission(addr);
+        if (Wire.endTransmission() != 0) continue;
+        char ab[12];
+        snprintf(ab, sizeof(ab), "%s%02X", ackCount ? "," : "", addr);
+        strncat(bmeDiag, ab, sizeof(bmeDiag) - strlen(bmeDiag) - 1);
+        ackCount++;
+        if (!bmeOk && (addr == 0x76 || addr == 0x77) && bme.begin(addr)) {
+          bmeOk = true;
+          bmeSda = sda;
+          bmeScl = scl;
+          bmeAddr = addr;
+        }
+      }
+      if (ackCount == 0) strncat(bmeDiag, "-", sizeof(bmeDiag) - strlen(bmeDiag) - 1);
+    }
+  }
   if (bmeOk) {
-    Serial.println(F("BME280 sensor found"));
+    Serial.printf("BME280 sensor found SDA=%d SCL=%d addr=0x%02X\n", bmeSda, bmeScl, bmeAddr);
   } else {
-    Serial.println(F("BME280 not found"));
+    Serial.printf("BME280 not found (%s)\n", bmeDiag);
   }
 
   Serial.print(F("Device: "));
