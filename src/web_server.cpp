@@ -596,6 +596,7 @@ void WebInterface::handleConfigPost() {
     }
     if (w.containsKey("deviceName")) {
       String name = trimCopy(String(w["deviceName"] | ""));
+      name.toLowerCase();
       if (!validDeviceName(name)) {
         return sendError(400, "Ungültiger Gerätename: 3–31 Zeichen, Buchstaben/Ziffern/Bindestriche, Beginn mit einem Buchstaben.");
       }
@@ -696,8 +697,11 @@ void WebInterface::handleOtaCheck() {
 
   WiFiClientSecure client;
   client.setInsecure();
-  client.setTimeout(10000);
+  client.setTimeout(15000);
+  client.setHandshakeTimeout(30);
   HTTPClient http;
+  http.setConnectTimeout(15000);
+  http.setTimeout(15000);
   http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
   String url = String("https://github.com/") + OTA_REPO + "/releases/latest";
 
@@ -711,6 +715,14 @@ void WebInterface::handleOtaCheck() {
   http.collectHeaders(hdrs, 1);
 
   int code = http.GET();
+  if (code < 0) {
+    char errbuf[96] = {};
+    client.lastError(errbuf, sizeof(errbuf));
+    doc["error"] = String("HTTP ") + code;
+    if (errbuf[0]) doc["detail"] = String(errbuf);
+    sendJsonResponse(doc);
+    return;
+  }
   String latest = "";
   if ((code == 301 || code == 302) && http.hasHeader("Location")) {
     String loc = http.header("Location");

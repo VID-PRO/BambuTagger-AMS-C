@@ -111,7 +111,7 @@ inline SystemConfig getDefaultConfig() {
   cfg.printerPort = 8883;
   strcpy(cfg.printerAccessCode, "");
   strcpy(cfg.printerSerial, "");
-  strcpy(cfg.deviceName, "BambuTagger-AMS");
+  strcpy(cfg.deviceName, "bambutagger-ams");
   cfg.amsUnit = 0;
   cfg.mqttEnabled = false;
   cfg.mqttUseTLS = false;
@@ -119,6 +119,15 @@ inline SystemConfig getDefaultConfig() {
   strcpy(cfg.mqttTopicPrefix, "device");
   cfg.layoutVertical = false;
   return cfg;
+}
+
+// Hostnames / mDNS names are lowercase DNS labels. Normalise stored legacy names
+// (e.g. the old default "BambuTagger-AMS") to "bambutagger-ams".
+inline void normalizeDeviceName(char* name) {
+  if (!name) return;
+  for (char* p = name; *p; ++p) {
+    if (*p >= 'A' && *p <= 'Z') *p = (char)(*p - 'A' + 'a');
+  }
 }
 
 // --- Persistent Config Helpers ---
@@ -133,6 +142,7 @@ inline void loadConfig(SystemConfig &cfg) {
   if (prefs.isKey("accCode")) prefs.getString("accCode", cfg.printerAccessCode, sizeof(cfg.printerAccessCode));
   if (prefs.isKey("printerSN")) prefs.getString("printerSN", cfg.printerSerial, sizeof(cfg.printerSerial));
   if (prefs.isKey("devName")) prefs.getString("devName", cfg.deviceName, sizeof(cfg.deviceName));
+  normalizeDeviceName(cfg.deviceName);
   cfg.mqttEnabled = prefs.getBool("mqttEn", cfg.mqttEnabled);
   cfg.mqttUseTLS = prefs.getBool("mqttTLS", cfg.mqttUseTLS);
   cfg.mqttUpdateIntervalMs = prefs.getULong("mqttInt", cfg.mqttUpdateIntervalMs);

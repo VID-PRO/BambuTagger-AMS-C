@@ -140,9 +140,9 @@ export function NetworkPage() {
           <TextField
             label="Gerätename / Hostname"
             value={deviceName}
-            onChange={(e) => setDeviceName(e.target.value)}
+            onChange={(e) => setDeviceName(e.target.value.toLowerCase())}
             error={touched ? hostError : undefined}
-            hint={`mDNS: http://${deviceName || 'BambuTagger-AMS'}.local · Hotspot-SSID im AP-Modus`}
+            hint={`mDNS: http://${(deviceName || 'bambutagger-ams').toLowerCase()}.local · Hotspot-SSID im AP-Modus`}
             autoComplete="off"
             spellCheck={false}
           />

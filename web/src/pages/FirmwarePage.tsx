@@ -225,7 +225,7 @@ export function FirmwarePage() {
       <Card
         eyebrow="GITHUB-RELEASE"
         title="Firmware-Update"
-        subtitle="Prüft das neueste Release auf GitHub und installiert die passende firmware.bin direkt auf dem AMS-C."
+        subtitle="Prüft das neueste Release auf GitHub und installiert die passende BambuTagger-AMS.bin direkt auf dem AMS-C."
         action={
           <Button
             variant="outline"
@@ -313,7 +313,7 @@ export function FirmwarePage() {
       <Card
         eyebrow="LOKALE FIRMWARE"
         title="Firmware-Datei hochladen"
-        subtitle="Spielt eine gebaute firmware.bin direkt über WLAN ein – ohne GitHub und ohne USB-Kabel."
+        subtitle="Spielt eine gebaute BambuTagger-AMS.bin direkt über WLAN ein – ohne GitHub und ohne USB-Kabel."
         action={upPhase === 'done' ? <Badge tone="accent" dot>Aktualisiert</Badge> : undefined}
       >
         <div className="ota-file-row">

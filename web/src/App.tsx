@@ -117,7 +117,7 @@ function ConnectModal({ open, onClose }: { open: boolean; onClose: () => void })
 
   useEffect(() => {
     if (open) {
-      setUrl(k.mode === 'remote' && k.backend ? k.backend.baseUrl : 'http://BambuTagger-AMS.local');
+      setUrl(k.mode === 'remote' && k.backend ? k.backend.baseUrl : 'http://bambutagger-ams.local');
     }
   }, [open, k.mode, k.backend]);
 
@@ -154,7 +154,7 @@ function ConnectModal({ open, onClose }: { open: boolean; onClose: () => void })
       }
     >
       <p className="card-text">
-        Öffne die Web-Oberfläche normalerweise direkt vom AMS-C (<code>http://BambuTagger-AMS.local</code> oder die IP-Adresse). Diese Demo-Oberfläche kann sich aber auch aus dem Browser mit einem Gerät im selben Netzwerk verbinden.
+        Öffne die Web-Oberfläche normalerweise direkt vom AMS-C (<code>http://bambutagger-ams.local</code> oder die IP-Adresse). Diese Demo-Oberfläche kann sich aber auch aus dem Browser mit einem Gerät im selben Netzwerk verbinden.
       </p>
       <TextField
         label="Adresse des AMS-C"

@@ -67,7 +67,7 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 | **Web UI** | Embedded React/Vite app in the BambuTagger-Knomi/Status style (German, demo mode, live status rail, slot & AMS cards, LED brightness, GitHub OTA, reboot/reset) |
 | **MQTT bridge** | Subscribes to printer status, publishes `ams_filament_setting` commands |
 | **WiFi** | Auto-STA on boot; AP fallback `192.168.4.1` with captive portal |
-| **OTA updates** | GitHub-release one-click update and local firmware upload (`firmware.bin` / `.bin`) directly in the web UI, with TFT progress bar |
+| **OTA updates** | GitHub-release one-click update and local firmware upload (`BambuTagger-AMS.bin` / `.bin`) directly in the web UI, with TFT progress bar |
 | **CI/CD** | GitHub Actions: build on commit, release on version tags |
 
 ---
@@ -200,7 +200,7 @@ Module** with **Partition Scheme → Minimal SPIFFS**, and flash.
 | STA connects while AP active | Closes AP, switches to normal mode |
 
 **AP Details:**
-- **SSID**: Device name (default: `BambuTagger-AMS`)
+- **SSID**: Device name (default: `bambutagger-ams`)
 - **Security**: WPA2 (password `987654321`)
 - **IP**: `192.168.4.1`
 - **Captive portal**: DNS redirects all domains to the config page
@@ -209,7 +209,7 @@ Module** with **Partition Scheme → Minimal SPIFFS**, and flash.
 
 ## Web Interface
 
-Open a browser to `http://<device-name>.local` (default `http://BambuTagger-AMS.local`) or the ESP32's IP (shown on the TFT), or `http://192.168.4.1` in AP mode.
+Open a browser to `http://<device-name>.local` (default `http://bambutagger-ams.local`) or the ESP32's IP (shown on the TFT), or `http://192.168.4.1` in AP mode.
 
 | Page | Hash route | Description |
 |------|------------|-------------|
@@ -402,7 +402,7 @@ Known material IDs: PLA=38219, PETG=38256, ABS=20562, etc.
 - **Button**: "Update Firmware" on Status page (shows "Update to vX.Y.Z" or "up to date")
 - **Overlay**: full-screen progress overlay with spinner, status text, progress bar
 - **Endpoint**: `POST /api/ota` triggers GitHub update, `GET /api/ota-check` checks for newer version, `POST /api/ota/upload` accepts a local firmware file (multipart field `firmware`)
-- Downloads latest `.ino.bin` from GitHub Releases, flashes via `Update.h`
+- Downloads `BambuTagger-AMS.bin` from GitHub Releases, flashes via `Update.h`
 - 3 retry attempts with 5s stall detection, fresh HTTP client per attempt
 - TFT shows "Checking version..." → "Downloading..." → "Flashing..." with percentage
 - Device auto-reboots after successful flash, web UI auto-reloads
@@ -411,10 +411,10 @@ Known material IDs: PLA=38219, PETG=38256, ABS=20562, etc.
 
 ## CI / CD
 
-Workflow at `GHActions/release.yml`:
+Workflow at `.github/workflows/release.yml`:
 
 - **On push/PR**: compiles sketch, uploads artifacts
-- **On release tag**: creates merged flash binary + OTA binary, attaches to GitHub Release
+- **On release tag**: creates merged flash binary + OTA binary (`BambuTagger-AMS.bin`), attaches to GitHub Release
 - Arduino cache for fast rebuilds, pinned esp32:esp32@3.0.7 core
 
 ---
@@ -425,7 +425,7 @@ Workflow at `GHActions/release.yml`:
 |---------|---------|
 | WiFi SSID | (empty) |
 | WiFi Password | (empty) |
-| Device Name | BambuTagger-AMS |
+| Device Name | bambutagger-ams |
 | Printer IP | 192.168.1.100 |
 | Printer Port | 8883 |
 | Access Code | (empty) |

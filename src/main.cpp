@@ -344,8 +344,6 @@ void performOTAUpdate() {
   otaRunning = true;
   displayManager.showOtaProgress("OTA Update", "Checking version...");
 
-  String dlUrl;
-  int binSize = 0;
   String tag;
 
   {
@@ -353,7 +351,10 @@ void performOTAUpdate() {
     WiFiClientSecure client;  // ← add this
     HTTPClient http;          // ← add this
     client.setInsecure();
-    client.setTimeout(10000);
+    client.setTimeout(15000);
+    client.setHandshakeTimeout(30);
+    http.setConnectTimeout(15000);
+    http.setTimeout(15000);
     http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
     http.begin(client, String("https://github.com/") + OTA_REPO + "/releases/latest");
     http.addHeader("User-Agent", String("BambuTagger-AMS/") + FIRMWARE_VERSION);
@@ -392,15 +393,12 @@ void performOTAUpdate() {
       return;
     }
 
-    // Construct download URL directly — no asset JSON needed
-    dlUrl = String("https://github.com/") + OTA_REPO
-            + "/releases/download/" + latest
-            + "/firmware.bin";
+    // The asset URL is resolved below: primary is BambuTagger-AMS.bin;
+    // older releases used firmware.bin as a fallback.
     Serial.printf("[OTA] tag: %s\n", latest.c_str());
-    Serial.printf("[OTA] dlUrl: %s\n", dlUrl.c_str());
-  }  // ← client, http destroyed here — heap reclaimed
+  }
 
-  if (!dlUrl.length()) {
+  if (!tag.length()) {
     displayManager.showOtaProgress("OTA Update", "", "No .bin found");
     otaRunning = false;
     delay(3000);
@@ -409,24 +407,40 @@ void performOTAUpdate() {
 
   displayManager.showOtaProgress("OTA Update", "Downloading...", tag.c_str());
 
-  String finalUrl = dlUrl;
+  String finalUrl;
   {
-    WiFiClientSecure rc;
-    rc.setInsecure();
-    rc.setTimeout(10000);
-    HTTPClient rh;
-    const char* hdrs[] = { "Location" };
-    rh.collectHeaders(hdrs, 1);
-    rh.begin(rc, dlUrl);
-    rh.addHeader("User-Agent", String("BambuTagger-AMS/") + FIRMWARE_VERSION);
-    rh.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
-    int code = rh.GET();
-    Serial.printf("[OTA] redirect code: %d\n", code);
-    if ((code == 301 || code == 302) && rh.hasHeader("Location")) {
-      finalUrl = rh.header("Location");
-      Serial.printf("[OTA] CDN URL: %s\n", finalUrl.c_str());
+    String assetBase = String("https://github.com/") + OTA_REPO + "/releases/download/" + tag + "/";
+    static const char* candidates[] = { "BambuTagger-AMS.bin", "firmware.bin" };
+    for (int ci = 0; ci < 2 && finalUrl.isEmpty(); ci++) {
+      String candidate = assetBase + candidates[ci];
+      WiFiClientSecure rc;
+      rc.setInsecure();
+      rc.setTimeout(15000);
+      rc.setHandshakeTimeout(30);
+      HTTPClient rh;
+      rh.setConnectTimeout(15000);
+      rh.setTimeout(15000);
+      const char* hdrs[] = { "Location" };
+      rh.collectHeaders(hdrs, 1);
+      if (!rh.begin(rc, candidate)) { rh.end(); continue; }
+      rh.addHeader("User-Agent", String("BambuTagger-AMS/") + FIRMWARE_VERSION);
+      rh.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+      int code = rh.GET();
+      Serial.printf("[OTA] asset %s -> HTTP %d\n", candidates[ci], code);
+      if ((code == 301 || code == 302) && rh.hasHeader("Location")) {
+        finalUrl = rh.header("Location");
+        Serial.printf("[OTA] CDN URL: %s\n", finalUrl.c_str());
+      } else if (code == 200) {
+        finalUrl = candidate;
+      }
+      rh.end();
     }
-    rh.end();
+  }
+  if (finalUrl.isEmpty()) {
+    displayManager.showOtaProgress("OTA Update", "", "No .bin found");
+    otaRunning = false;
+    delay(3000);
+    return;
   }
 
     // Raw WiFiClientSecure — same as redirect blocks, bypasses IDF TLS enforcement
@@ -442,6 +456,7 @@ void performOTAUpdate() {
   WiFiClientSecure dlClient;
   dlClient.setInsecure();
   dlClient.setTimeout(30000);
+  dlClient.setHandshakeTimeout(30);
 
   displayManager.showOtaProgress("OTA Update", tag.c_str(), "Connecting...");
   if (!dlClient.connect(dlHost.c_str(), 443)) {

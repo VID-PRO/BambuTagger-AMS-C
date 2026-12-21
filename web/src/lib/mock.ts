@@ -85,7 +85,7 @@ const DEFAULT_CONFIG: ConfigResponse = {
     mqttUseTLS: true,
     mqttIntervalMs: 3000,
   },
-  wifi: { ssid: 'Demo-WLAN', passSet: true, deviceName: 'BambuTagger-AMS' },
+  wifi: { ssid: 'Demo-WLAN', passSet: true, deviceName: 'bambutagger-ams' },
   display: { layoutVertical: false },
   led: { brightness: 32 },
 };
