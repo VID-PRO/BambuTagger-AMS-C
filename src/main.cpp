@@ -434,6 +434,8 @@ void performOTAUpdate() {
   static bool otaRunning = false;
   if (otaRunning) return;
   otaRunning = true;
+  // Free the MQTT/TLS client heap before the OTA TLS session.
+  bambuPrinter.handleWifiLost();
   displayManager.showOtaProgress("OTA Update", "Checking version...");
 
   String tag;
@@ -497,155 +499,123 @@ void performOTAUpdate() {
     return;
   }
 
-  displayManager.showOtaProgress("OTA Update", "Downloading...", tag.c_str());
+  String assetBase = String("https://github.com/") + OTA_REPO + "/releases/download/" + tag + "/";
+  static const char* candidates[] = { "BambuTagger-AMS.bin", "firmware.bin" };
+  String lastErr = "No .bin found";
 
-  String finalUrl;
-  {
-    String assetBase = String("https://github.com/") + OTA_REPO + "/releases/download/" + tag + "/";
-    static const char* candidates[] = { "BambuTagger-AMS.bin", "firmware.bin" };
-    for (int ci = 0; ci < 2 && finalUrl.isEmpty(); ci++) {
-      String candidate = assetBase + candidates[ci];
-      WiFiClientSecure rc;
-      rc.setInsecure();
-      rc.setTimeout(15000);
-      rc.setHandshakeTimeout(30);
-      HTTPClient rh;
-      rh.setConnectTimeout(15000);
-      rh.setTimeout(15000);
-      const char* hdrs[] = { "Location" };
-      rh.collectHeaders(hdrs, 1);
-      if (!rh.begin(rc, candidate)) { rh.end(); continue; }
-      rh.addHeader("User-Agent", String("BambuTagger-AMS/") + FIRMWARE_VERSION);
-      rh.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
-      int code = rh.GET();
-      Serial.printf("[OTA] asset %s -> HTTP %d\n", candidates[ci], code);
-      if ((code == 301 || code == 302) && rh.hasHeader("Location")) {
-        finalUrl = rh.header("Location");
-        Serial.printf("[OTA] CDN URL: %s\n", finalUrl.c_str());
-      } else if (code == 200) {
-        finalUrl = candidate;
-      }
-      rh.end();
+  for (int ci = 0; ci < 2; ci++) {
+    String candidate = assetBase + candidates[ci];
+    Serial.printf("[OTA] trying asset: %s\n", candidate.c_str());
+    displayManager.showOtaProgress("OTA Update", tag.c_str(), "Connecting...");
+
+    WiFiClientSecure client;
+    client.setInsecure();
+    client.setTimeout(15000);
+    client.setHandshakeTimeout(30);
+
+    HTTPClient http;
+    http.setConnectTimeout(15000);
+    http.setTimeout(30000);
+    http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
+    if (!http.begin(client, candidate)) {
+      lastErr = "begin failed";
+      http.end();
+      continue;
     }
-  }
-  if (finalUrl.isEmpty()) {
-    displayManager.showOtaProgress("OTA Update", "", "No .bin found");
-    otaRunning = false;
-    delay(3000);
-    return;
-  }
+    http.addHeader("User-Agent", String("BambuTagger-AMS/") + FIRMWARE_VERSION);
+    http.addHeader("Accept", "application/octet-stream");
 
-    // Raw WiFiClientSecure — same as redirect blocks, bypasses IDF TLS enforcement
-  String dlHost, dlPath;
-  {
-    String u = finalUrl;
-    if (u.startsWith("https://")) u = u.substring(8);
-    int si = u.indexOf('/');
-    dlHost = (si >= 0) ? u.substring(0, si) : u;
-    dlPath = (si >= 0) ? u.substring(si) : "/";
-  }
-
-  WiFiClientSecure dlClient;
-  dlClient.setInsecure();
-  dlClient.setTimeout(30000);
-  dlClient.setHandshakeTimeout(30);
-
-  displayManager.showOtaProgress("OTA Update", tag.c_str(), "Connecting...");
-  if (!dlClient.connect(dlHost.c_str(), 443)) {
-    Serial.println("[OTA] CDN connect failed");
-    displayManager.showOtaProgress("OTA Update", "", "Connect failed");
-    otaRunning = false; delay(3000); return;
-  }
-
-  // Send raw HTTP/1.1 GET
-  dlClient.print(String("GET ") + dlPath + " HTTP/1.1\r\n");
-  dlClient.print(String("Host: ") + dlHost + "\r\n");
-  dlClient.print("User-Agent: BambuTagger-AMS/" FIRMWARE_VERSION "\r\n");
-  dlClient.print("Connection: close\r\n\r\n");
-
-  // Parse response headers
-  int httpStatus = 0, contentLen = -1;
-  {
-    String line = dlClient.readStringUntil('\n');
-    line.trim();
-    if (line.length() > 9) httpStatus = line.substring(9, 12).toInt();
-    Serial.printf("[OTA] HTTP status: %d\n", httpStatus);
-    while (true) {
-      line = dlClient.readStringUntil('\n');
-      line.trim();
-      if (line.isEmpty()) break;
-      String lower = line; lower.toLowerCase();
-      if (lower.startsWith("content-length:")) {
-        String val = line.substring(15);
-        val.trim();
-        contentLen = val.toInt();
-      }
+    int code = http.GET();
+    Serial.printf("[OTA] HTTP %d\n", code);
+    if (code != 200) {
+      lastErr = String("HTTP ") + code;
+      http.end();
+      continue;  // e.g. primary BambuTagger-AMS.bin missing -> legacy firmware.bin
     }
+
+    int contentLen = http.getSize();
     Serial.printf("[OTA] Content-Length: %d\n", contentLen);
-  }
-
-  if (httpStatus != 200 || contentLen <= 0) {
-    dlClient.stop();
-    displayManager.showOtaProgress("OTA Update", "", "Bad response");
-    otaRunning = false; delay(3000); return;
-  }
-
-  const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
-  esp_ota_handle_t otaHandle = 0;
-  if (esp_ota_begin(part, contentLen, &otaHandle) != ESP_OK) {
-    dlClient.stop();
-    displayManager.showOtaProgress("OTA Update", "", "OTA begin failed");
-    otaRunning = false; delay(3000); return;
-  }
-
-  uint8_t buf[2048];
-  int written = 0, lastPct = -1;
-  unsigned long lastData = millis();
-
-  while (written < contentLen) {
-    int avail = dlClient.available();
-    if (avail > 0) {
-      lastData = millis();
-      int rd = dlClient.read(buf, min(avail, (int)sizeof(buf)));
-      if (rd > 0) {
-        esp_ota_write(otaHandle, buf, rd);
-        written += rd;
-        int pct = (written * 100) / contentLen;
-        if (pct != lastPct) {
-          Serial.printf("[OTA] progress: %d / %d\n", written, contentLen);
-          displayManager.showOtaProgress("OTA Update", tag.c_str(), "Downloading...", pct);
-          lastPct = pct;
-        }
-      }
-    } else if (!dlClient.connected()) {
-      Serial.printf("[OTA] connection closed at %d/%d\n", written, contentLen);
+    if (contentLen <= 0) {
+      lastErr = "no content length";
+      http.end();
       break;
-    } else {
-      if (millis() - lastData > 30000) {
-        Serial.printf("[OTA] stalled at %d/%d\n", written, contentLen);
+    }
+
+    const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
+    esp_ota_handle_t otaHandle = 0;
+    if (!part || esp_ota_begin(part, contentLen, &otaHandle) != ESP_OK) {
+      lastErr = "OTA begin failed";
+      http.end();
+      break;
+    }
+
+    displayManager.showOtaProgress("OTA Update", tag.c_str(), "Downloading...", 0);
+    NetworkClient* stream = http.getStreamPtr();
+    uint8_t buf[2048];
+    int written = 0, lastPct = -1;
+    unsigned long lastData = millis();
+    bool readErr = false;
+
+    while (written < contentLen) {
+      if (!stream) { lastErr = "no stream"; readErr = true; break; }
+      int avail = stream->available();
+      if (avail > 0) {
+        lastData = millis();
+        int rd = stream->read(buf, (int)min(avail, (int)sizeof(buf)));
+        if (rd > 0) {
+          if (esp_ota_write(otaHandle, buf, rd) != ESP_OK) {
+            lastErr = "flash write failed";
+            readErr = true;
+            break;
+          }
+          written += rd;
+          int pct = (int)((int64_t)written * 100 / contentLen);
+          if (pct > 99) pct = 99;
+          if (pct != lastPct) {
+            lastPct = pct;
+            Serial.printf("[OTA] progress: %d / %d\n", written, contentLen);
+            displayManager.showOtaProgress("OTA Update", tag.c_str(), "Downloading...", pct);
+            yield();
+          }
+        }
+      } else if (!stream->connected()) {
+        if (written < contentLen) {
+          lastErr = "connection closed";
+          readErr = true;
+        }
         break;
+      } else if (millis() - lastData > 30000) {
+        lastErr = "download stalled";
+        readErr = true;
+        break;
+      } else {
+        delay(1);
       }
-      delay(1);  // yield proper RTOS tick to Core-0 WiFi stack
     }
-  }
+    http.end();
 
-  dlClient.stop();
-  Serial.printf("[OTA] written: %d / %d\n", written, contentLen);
-
-  if (written == contentLen) {
-    esp_err_t err = esp_ota_end(otaHandle);
-    if (err == ESP_OK) err = esp_ota_set_boot_partition(part);
-    if (err == ESP_OK) {
-      displayManager.showOtaProgress("OTA Update", "", "Update OK", 100);
-      otaRunning = false;
-      delay(2000);
-      ESP.restart();
-    } else {
+    if (!readErr && written == contentLen) {
+      esp_err_t err = esp_ota_end(otaHandle);
+      if (err == ESP_OK) err = esp_ota_set_boot_partition(part);
+      if (err == ESP_OK) {
+        displayManager.showOtaProgress("OTA Update", "", "Update OK", 100);
+        otaRunning = false;
+        delay(2000);
+        ESP.restart();
+        return;
+      }
       Serial.printf("[OTA] finalize error: 0x%x\n", err);
+      lastErr = "finalize failed";
+    } else {
+      esp_ota_abort(otaHandle);
+      if (lastErr == "No .bin found") lastErr = "download failed";
     }
+    Serial.printf("[OTA] %s (written %d/%d)\n", lastErr.c_str(), written, contentLen);
+    break;  // asset existed; don't retry legacy after a failed download
   }
 
-  displayManager.showOtaProgress("OTA Update", "", "OTA failed");
+  Serial.printf("[OTA] failed: %s\n", lastErr.c_str());
+  displayManager.showOtaProgress("OTA Update", lastErr.c_str(), "OTA failed");
   otaRunning = false;
   delay(3000);
 }

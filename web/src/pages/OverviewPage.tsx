@@ -61,7 +61,8 @@ export function OverviewPage() {
   const bmeOk = s.bmeOk;
   const configuredLabel = AMS_LABELS[cfg.printer.amsUnit] ?? 'A';
   const slotCount = s.slots.filter((x) => x.present).length;
-  const units = s.detectedAms?.units ?? [];
+  const amsSlotCount = s.printerSlots.filter((x) => x.hasSpool && x.amsConnected).length;
+  const units = (s.detectedAms?.units ?? []).filter((u) => u.connected);
   const linkOk = s.mqttConnected && s.printerOnline;
   const tt = s.tigertag;
 
@@ -147,7 +148,7 @@ export function OverviewPage() {
           <MetaRow label="Drucker" value={s.printerOnline ? <Badge tone="accent" dot>Online</Badge> : <Badge tone="muted" dot>Offline</Badge>} />
           <MetaRow label="Konfiguriertes AMS" value={`AMS ${configuredLabel}`} />
           <MetaRow label="Erkannte AMS-Einheiten" value={String(s.detectedAms?.count ?? 0)} />
-          <MetaRow label="Belegte Slots" value={`${slotCount} / 4`} />
+          <MetaRow label="Belegte AMS-Slots" value={`${amsSlotCount} / 4`} />
         </div>
 
         <div className="hero-actions">
@@ -170,7 +171,7 @@ export function OverviewPage() {
         <StatTile label="Temperatur" value={bmeOk ? formatTemp(s.temperature) : '—'} sub={bmeOk ? 'BME280' : 'Sensor nicht erkannt'} tone={bmeOk ? undefined : 'warning'} />
         <StatTile label="Luftfeuchte" value={bmeOk ? formatHumidity(s.humidity) : '—'} sub={bmeOk ? 'BME280' : 'Sensor nicht erkannt'} />
         <StatTile label="AMS-Einheiten" value={String(s.detectedAms?.count ?? 0)} sub={`Konfiguriert: AMS ${configuredLabel}`} tone={(s.detectedAms?.count ?? 0) > 0 ? 'accent' : undefined} />
-        <StatTile label="Gelesene Tags" value={`${slotCount} / 4`} sub={s.slots.filter((x) => x.present && x.tagReadSuccess).length + ' erfolgreich dekodiert'} />
+        <StatTile label="Lokale NFC-Tags" value={`${slotCount} / 4`} sub={s.slots.filter((x) => x.present && x.tagReadSuccess).length + ' erfolgreich dekodiert'} />
         <StatTile label="Firmware" value={`v${s.meta.version}`} sub={s.meta.build} />
         <StatTile label="Laufzeit" value={formatUptime(s.meta.uptimeSec)} sub="Seit dem letzten Start" />
         <StatTile label="Freier Heap" value={formatBytes(s.meta.heapFree)} sub={`von ${formatBytes(s.meta.heapTotal)}`} tone={s.meta.heapFree < 30000 ? 'warning' : undefined} />
@@ -329,7 +330,7 @@ export function OverviewPage() {
               Zu den Druckereinstellungen <ArrowRight size={13} />
             </a>
           </Callout>
-        ) : !units.some((u) => u.connected) ? (
+        ) : units.length === 0 ? (
           <div className="empty-panel">
             <Radio size={26} />
             <strong>Noch keine AMS-Daten empfangen</strong>
