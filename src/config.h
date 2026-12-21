@@ -72,8 +72,8 @@ struct SpoolInfo {
   uint8_t  ttColorAlpha;        // Color 1 alpha (+19)
   uint8_t  ttColor2R, ttColor2G, ttColor2B; // Color 2 RGB (+36..+38)
   uint8_t  ttColor3R, ttColor3G, ttColor3B; // Color 3 RGB (+40..+42)
-  char     color2Hex[9];        // "#RRGGBB" or empty
-  char     color3Hex[9];        // "#RRGGBB" or empty
+  char     color2Hex[9];        // "RRGGBB" or empty
+  char     color3Hex[9];        // "RRGGBB" or empty
   char     aspects[48];         // "Aspect 1 / Aspect 2"
   uint8_t  ttTagIndex;          // Tag index (+39 high nibble, 0 = unknown)
   uint8_t  ttTagCount;          // Tag count (+39 low nibble, 0 = unknown)

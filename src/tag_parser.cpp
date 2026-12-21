@@ -208,12 +208,12 @@ bool TagParser::parseTigerTag(uint8_t* data, uint16_t length, const char* uid, S
     if (length >= 39) {
       info.ttColor2R = data[36]; info.ttColor2G = data[37]; info.ttColor2B = data[38];
       if (info.ttColor2R || info.ttColor2G || info.ttColor2B)
-        snprintf(info.color2Hex, sizeof(info.color2Hex), "#%02X%02X%02X", info.ttColor2R, info.ttColor2G, info.ttColor2B);
+        snprintf(info.color2Hex, sizeof(info.color2Hex), "%02X%02X%02X", info.ttColor2R, info.ttColor2G, info.ttColor2B);
     }
     if (length >= 43) {
       info.ttColor3R = data[40]; info.ttColor3G = data[41]; info.ttColor3B = data[42];
       if (info.ttColor3R || info.ttColor3G || info.ttColor3B)
-        snprintf(info.color3Hex, sizeof(info.color3Hex), "#%02X%02X%02X", info.ttColor3R, info.ttColor3G, info.ttColor3B);
+        snprintf(info.color3Hex, sizeof(info.color3Hex), "%02X%02X%02X", info.ttColor3R, info.ttColor3G, info.ttColor3B);
     }
     if (length >= 46) info.transmissionDistanceRaw = readU16BE(data, 44);
   }

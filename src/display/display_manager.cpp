@@ -161,6 +161,11 @@ void DisplayManager::drawSlotGrid(const SpoolInfo slots[NUM_SLOTS]) {
         uint16_t swatchColor = hexToRgb565(slots[i].colorHex);
         display->fillRect(4, y + 20, 14, 14, swatchColor);
         display->drawRect(4, y + 20, 14, 14, COL_TEXT);
+        // Multicolour TigerTag spools: overlay colour 2/3 as small bands
+        if (strlen(slots[i].color2Hex) >= 6)
+          display->fillRect(10, y + 20, 8, 7, hexToRgb565(slots[i].color2Hex));
+        if (strlen(slots[i].color3Hex) >= 6)
+          display->fillRect(10, y + 27, 8, 7, hexToRgb565(slots[i].color3Hex));
 
         display->setTextColor(COL_ORANGE, COL_BG);
         display->setCursor(24, y + 20);
@@ -292,6 +297,11 @@ void DisplayManager::drawSlotGridVertical(const SpoolInfo slots[NUM_SLOTS]) {
       if (slots[i].colorHex[0] && strlen(slots[i].colorHex) >= 6) {
         display->fillRect(sx, sy, sw, sh, hexToRgb565(slots[i].colorHex));
         display->drawRect(sx, sy, sw, sh, COL_TEXT);
+        // Multicolour TigerTag spools: colour 2/3 bands at the bottom edge
+        if (strlen(slots[i].color2Hex) >= 6)
+          display->fillRect(sx + 1, sy + sh - 14, sw - 2, 6, hexToRgb565(slots[i].color2Hex));
+        if (strlen(slots[i].color3Hex) >= 6)
+          display->fillRect(sx + 1, sy + sh - 8, sw - 2, 7, hexToRgb565(slots[i].color3Hex));
       } else {
         display->drawRect(sx, sy, sw, sh, COL_GREY);
       }

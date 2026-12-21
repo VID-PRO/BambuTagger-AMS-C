@@ -330,7 +330,7 @@ void WebInterface::handleMeta() {
 }
 
 void WebInterface::handleStatus() {
-  DynamicJsonDocument doc(10240);
+  DynamicJsonDocument doc(16384);
   JsonObject meta = doc.createNestedObject("meta");
   addMetaJson(meta);
 
