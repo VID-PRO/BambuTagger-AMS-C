@@ -13,6 +13,7 @@ import {
   formatUptime,
   normalizeHex,
   remainPercent,
+  signatureStatusLabel,
 } from '../lib/format';
 import { useAmsc } from '../lib/store';
 
@@ -43,6 +44,7 @@ export function OverviewPage() {
   const [brightness, setBrightness] = useState(32);
   const brightTimer = useRef<number | null>(null);
   const [busy, setBusy] = useState<'scan' | 'send' | 'sync' | null>(null);
+  const [ttBusy, setTtBusy] = useState(false);
 
   useEffect(() => {
     if (cfg) setBrightness(cfg.led.brightness);
@@ -61,6 +63,21 @@ export function OverviewPage() {
   const slotCount = s.slots.filter((x) => x.present).length;
   const units = s.detectedAms?.units ?? [];
   const linkOk = s.mqttConnected && s.printerOnline;
+  const tt = s.tigertag;
+
+  const syncTigerTag = async () => {
+    if (!k.backend || ttBusy) return;
+    setTtBusy(true);
+    try {
+      const r = await k.backend.syncTigerTag();
+      k.toast(r.message || (r.ok ? 'TigerTag-Aktualisierung gestartet' : 'TigerTag-Aktualisierung fehlgeschlagen'), r.ok ? 'info' : 'error');
+      await k.refresh();
+    } catch (e) {
+      k.toast(e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      setTtBusy(false);
+    }
+  };
 
   const applyBrightness = (v: number) => {
     setBrightness(v);
@@ -239,6 +256,9 @@ export function OverviewPage() {
                         <div><span>Düse</span><strong>{slot.nozzleTempMin}–{slot.nozzleTempMax} °C</strong></div>
                       ) : null}
                       {slot.customMessage && <div><span>Nachricht</span><strong>{slot.customMessage}</strong></div>}
+                      {typeof slot.detailedType === 'string' && slot.detailedType.indexOf('TigerTag') === 0 && (
+                        <div><span>Signatur</span><strong>{signatureStatusLabel(slot.signatureStatus)}</strong></div>
+                      )}
                     </div>
                     {slot.totalGrams > 0 && (
                       <div className="amsc-slot-weight">
@@ -260,6 +280,34 @@ export function OverviewPage() {
             );
           })}
         </div>
+      </Card>
+
+      <Card
+        eyebrow="TIGERTAG · ONLINE-DATENBANK"
+        title="Tabellen & Signaturprüfung"
+        action={
+          <div className="inline-flex gap-sm">
+            <Badge tone={tt?.loadedMask ? 'accent' : 'neutral'} dot>
+              {tt?.syncing ? 'Synchronisiert…' : tt?.loadedMask ? 'Online-Cache aktiv' : 'Eingebettet'}
+            </Badge>
+            <Button variant="outline" size="sm" icon={<RefreshCw size={14} />} onClick={() => void syncTigerTag()} loading={ttBusy} disabled={!s.wifiConnected}>
+              Online aktualisieren
+            </Button>
+          </div>
+        }
+      >
+        <div className="meta-grid">
+          <MetaRow label="Status" value={tt?.message || 'Eingebaute Tabellen (offline)'} />
+          <MetaRow label="Quelle" value={s.wifiConnected ? 'api.tigertag.io (GitHub-Fallback)' : 'Keine WLAN-Verbindung'} />
+          <MetaRow label="Marken" value={tt?.loaded?.brands ? `${tt.counts.brands} / ${tt.total.brands}` : String(tt?.total?.brands ?? 200)} />
+          <MetaRow label="Materialien" value={tt?.loaded?.materials ? `${tt.counts.materials} / ${tt.total.materials}` : String(tt?.total?.materials ?? 117)} />
+          <MetaRow label="Aspekte" value={tt?.loaded?.aspects ? `${tt.counts.aspects} / ${tt.total.aspects}` : String(tt?.total?.aspects ?? 25)} />
+          <MetaRow label="Signaturprüfung" value="ECDSA-P256 · offline (TigerTag+ Certified)" />
+        </div>
+        <p className="muted small">
+          Die Referenztabellen werden automatisch per last_update-Manifest abgeglichen und nur bei Änderungen neu geladen.
+          Ohne WLAN bleiben die eingebetteten Tabellen und der letzte Cache aktiv; Signaturen werden lokal auf dem Gerät geprüft.
+        </p>
       </Card>
 
       <Card

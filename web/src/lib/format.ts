@@ -62,3 +62,16 @@ export function formatTransmissionDistance(raw?: number): string | null {
   if (!raw) return null;
   return (raw / 10).toFixed(1);
 }
+
+export function signatureStatusLabel(status?: string): string {
+  switch ((status || '').toLowerCase()) {
+    case 'valid':
+      return 'Gültig (TigerTag+ Certified)';
+    case 'invalid':
+      return 'Ungültig';
+    case 'unverified':
+      return 'Nicht prüfbar';
+    default:
+      return 'Nicht signiert';
+  }
+}

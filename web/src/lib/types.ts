@@ -75,6 +75,17 @@ export interface SlotInfo {
   measureUnit?: string;
   customMessage?: string;
   diameterMm?: number;
+  signatureStatus?: string;
+}
+
+export interface TigerTagRuntimeStatus {
+  syncing: boolean;
+  state: number;
+  message: string;
+  loadedMask: number;
+  loaded: Record<string, boolean>;
+  counts: Record<string, number>;
+  total: Record<string, number>;
 }
 
 export interface PrinterSlot {
@@ -111,6 +122,7 @@ export interface StatusResponse {
   slots: SlotInfo[];
   printerSlots: PrinterSlot[];
   ota: OtaInfo;
+  tigertag?: TigerTagRuntimeStatus;
 }
 
 export interface PrinterConfig {

@@ -4,6 +4,7 @@
 #include <Update.h>
 #include "web_server.h"
 #include "web_assets.h"
+#include "tigertag_runtime.h"
 #include "display/display_manager.h"
 
 extern float bmeTemp;
@@ -171,6 +172,8 @@ void WebInterface::setupRoutes() {
   server->on("/", HTTP_GET, std::bind(&WebInterface::handleRoot, this));
   server->on("/api/meta", HTTP_GET, std::bind(&WebInterface::handleMeta, this));
   server->on("/api/status", HTTP_GET, std::bind(&WebInterface::handleStatus, this));
+  server->on("/api/tigertag", HTTP_GET, std::bind(&WebInterface::handleTigerTagGet, this));
+  server->on("/api/tigertag/sync", HTTP_POST, std::bind(&WebInterface::handleTigerTagSync, this));
   server->on("/api/ams", HTTP_GET, std::bind(&WebInterface::handleAmsStatus, this));
   server->on("/api/config", HTTP_GET, std::bind(&WebInterface::handleConfigGet, this));
   server->on("/api/config", HTTP_POST, std::bind(&WebInterface::handleConfigPost, this));
@@ -329,8 +332,48 @@ void WebInterface::handleMeta() {
   sendJsonResponse(doc);
 }
 
+static void addTigerTagRuntimeJson(JsonObject root) {
+  TtRuntimeStatus st;
+  ttRuntimeGetStatus(&st);
+  root["syncing"] = st.syncing;
+  root["state"] = (int)st.state;
+  root["message"] = st.message;
+  root["loadedMask"] = st.loadedMask;
+  static const char* const names[TT_RT_DATASET_COUNT] = {
+    "versions", "types", "brands", "diameters", "materials", "aspects", "units"
+  };
+  JsonObject loaded = root.createNestedObject("loaded");
+  JsonObject counts = root.createNestedObject("counts");
+  JsonObject total  = root.createNestedObject("total");
+  for (int i = 0; i < TT_RT_DATASET_COUNT; i++) {
+    loaded[names[i]] = (st.loadedMask & (1u << i)) != 0;
+    counts[names[i]] = st.counts[i];
+    total[names[i]]  = st.totalCounts[i];
+  }
+}
+
+void WebInterface::handleTigerTagGet() {
+  DynamicJsonDocument doc(2048);
+  JsonObject root = doc.to<JsonObject>();
+  addTigerTagRuntimeJson(root);
+  sendJsonResponse(doc);
+}
+
+void WebInterface::handleTigerTagSync() {
+  bool started = ttRuntimeSyncStart();
+  TtRuntimeStatus st;
+  ttRuntimeGetStatus(&st);
+  bool ok = started || st.syncing;
+  DynamicJsonDocument doc(1024);
+  doc["ok"] = ok;
+  doc["syncing"] = st.syncing;
+  doc["message"] = st.message;
+  if (!ok) doc["error"] = "Synchronisierung konnte nicht gestartet werden.";
+  sendJsonResponse(doc, ok ? 200 : 409);
+}
+
 void WebInterface::handleStatus() {
-  DynamicJsonDocument doc(16384);
+  DynamicJsonDocument doc(20480);
   JsonObject meta = doc.createNestedObject("meta");
   addMetaJson(meta);
 
@@ -346,6 +389,8 @@ void WebInterface::handleStatus() {
     doc["temperature"] = bmeTemp;
     doc["humidity"] = bmeHumidity;
   }
+  JsonObject ttRuntime = doc.createNestedObject("tigertag");
+  addTigerTagRuntimeJson(ttRuntime);
 
   JsonObject amsInfo = doc.createNestedObject("detectedAms");
   amsInfo["bits"] = bambuPrinter ? bambuPrinter->getAmsExistBits() : 0;
@@ -418,6 +463,7 @@ void WebInterface::handleStatus() {
     slot["measureUnit"] = info.measureUnit[0] ? info.measureUnit : "g";
     slot["customMessage"] = info.customMessage;
     slot["diameterMm"] = info.diameterMm;
+    slot["signatureStatus"] = ttSigStatusName(info.ttSigStatus);
   }
 
   JsonArray printerSlots = doc.createNestedArray("printerSlots");

@@ -21,6 +21,8 @@
 #include <Update.h>
 #include <Adafruit_BME280.h>
 #include <HTTPUpdate.h>
+#include <SPIFFS.h>
+#include "tigertag_runtime.h"
 
 #include <esp_http_client.h>
 #include <esp_ota_ops.h>
@@ -67,6 +69,13 @@ void setup() {
   Serial.println(F("Multi-Spool NFC Tag Reader for Bambu Lab"));
 
   loadConfig(cfg);
+
+  if (SPIFFS.begin(true)) {
+    ttRuntimeBegin(&SPIFFS, "/tigertag");
+    Serial.println(F("SPIFFS mounted - TigerTag cache ready"));
+  } else {
+    Serial.println(F("SPIFFS mount failed - using embedded TigerTag tables"));
+  }
 
   displayManager.begin(cfg.deviceName);
   Serial.println(F("TFT initialized"));
@@ -125,6 +134,7 @@ void setup() {
 void loop() {
   rfidManager.loop();
   webInterface.handleClient();
+  ttRuntimeAutoTick(wifiConnected);
   yield();
   if (apMode) {
     dnsServer.processNextRequest();

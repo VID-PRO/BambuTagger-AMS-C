@@ -22,6 +22,7 @@ export interface Backend {
   checkRelease(): Promise<ReleaseInfo>;
   updateFromGithub(): Promise<ActionResponse>;
   uploadFirmware(file: File, onProgress?: (pct: number) => void): Promise<{ size?: number }>;
+  syncTigerTag(): Promise<{ ok: boolean; syncing?: boolean; message?: string }>;
   reboot(): Promise<void>;
   factoryReset(): Promise<void>;
 }
@@ -148,6 +149,14 @@ export class HttpBackend implements Backend {
       fd.append('firmware', file, file.name);
       xhr.send(fd);
     });
+  }
+  syncTigerTag() {
+    return httpJson<{ ok: boolean; syncing?: boolean; message?: string }>(
+      this.baseUrl,
+      '/api/tigertag/sync',
+      { method: 'POST', body: '{}' },
+      8000,
+    );
   }
   async reboot() {
     await httpJson(this.baseUrl, '/api/system/reboot', { method: 'POST', body: '{}' }, 5000);

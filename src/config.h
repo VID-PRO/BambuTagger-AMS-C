@@ -70,6 +70,7 @@ struct SpoolInfo {
   uint8_t  ttIdType;            // ID Type (+12): 142 = Filament, 173 = Resin
   char     ttTypeLabel[20];     // resolved ID Type label (Filament / Resin / ...)
   uint8_t  ttColorAlpha;        // Color 1 alpha (+19)
+  uint8_t  ttSigStatus;         // TT_SIG_NONE / VALID / INVALID / UNVERIFIED
   uint8_t  ttColor2R, ttColor2G, ttColor2B; // Color 2 RGB (+36..+38)
   uint8_t  ttColor3R, ttColor3G, ttColor3B; // Color 3 RGB (+40..+42)
   char     color2Hex[9];        // "RRGGBB" or empty

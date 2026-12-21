@@ -23,6 +23,8 @@ private:
   void handleNotFound();
   void handleMeta();
   void handleStatus();
+  void handleTigerTagGet();
+  void handleTigerTagSync();
   void handleAmsStatus();
   void handleConfigGet();
   void handleConfigPost();

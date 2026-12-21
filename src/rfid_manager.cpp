@@ -179,6 +179,11 @@ bool RfidManager::readNtag(uint8_t slot, SpoolInfo &info) {
     snprintf(uidStr + b * 2, 3, "%02X", reader->uid.uidByte[b]);
   }
 
+  // Store the full UID before parsing: the TigerTag signature verifier needs
+  // the raw 7-byte UID (also passed through TagParser::parse as a hex string).
+  strncpy(info.uid, uidStr, sizeof(info.uid) - 1);
+  info.uid[sizeof(info.uid) - 1] = '\0';
+
   bool success = false;
   if (piccType == MFRC522::PICC_TYPE_MIFARE_1K || piccType == MFRC522::PICC_TYPE_MIFARE_4K) {
     success = authenticateAndRead(slot, info, reader->uid.uidByte);
@@ -189,8 +194,6 @@ bool RfidManager::readNtag(uint8_t slot, SpoolInfo &info) {
   } else {
 //    Serial.printf("Slot %d: unsupported tag type\n", slot);
   }
-
-  strncpy(info.uid, uidStr, sizeof(info.uid) - 1);
 
   if (success) {
     info.present = true;

@@ -1,5 +1,5 @@
 #include "tag_parser.h"
-#include "tigertag_tables.h"
+#include "tigertag_runtime.h"
 #include <ArduinoJson.h>
 
 void TagParser::clear(SpoolInfo &info) {
@@ -11,7 +11,12 @@ void TagParser::clear(SpoolInfo &info) {
 bool TagParser::parse(uint8_t* data, uint16_t length, const char* uid, SpoolInfo &info) {
   info.present = true;
   info.tagReadSuccess = false;
-  strncpy(info.uid, uid, sizeof(info.uid) - 1);
+  if (uid && uid != info.uid) {
+    strncpy(info.uid, uid, sizeof(info.uid) - 1);
+    info.uid[sizeof(info.uid) - 1] = '\0';
+  } else if (uid == info.uid) {
+    info.uid[sizeof(info.uid) - 1] = '\0';
+  }
 
   if (length < BAMBU_HEADER_SIZE) {
     strcpy(info.materialType, "Data too short");
@@ -58,29 +63,26 @@ static uint16_t readU16BE(const uint8_t* d, int off) {
   return ((uint16_t)d[off] << 8) | d[off+1];
 }
 
-static const char* ttLookupEntry(const TigerTagEntry* arr, int count, uint32_t id) {
-  for (int i = 0; i < count; i++)
-    if ((uint32_t)arr[i].id == id) return arr[i].label;
-  return "";
-}
 static const char* ttLookupMatLabel(uint32_t id) {
-  for (int i = 0; i < ttMaterialsCount; i++)
-    if ((uint32_t)ttMaterials[i].id == id) return ttMaterials[i].label;
-  return "";
+  const char* r = ttDbMaterialLabel(id);
+  return r ? r : "";
 }
 static const char* ttLookupBrand(uint32_t id) {
-  return ttLookupEntry(ttBrands, ttBrandsCount, id);
+  const char* r = ttDbBrand(id);
+  return r ? r : "";
 }
 static const char* ttLookupAspect(uint8_t id) {
-  return ttLookupEntry(ttAspects, ttAspectsCount, id);
+  const char* r = ttDbAspect(id);
+  return r ? r : "";
 }
 static const char* ttLookupTypeLabel(uint8_t id) {
-  return ttLookupEntry(ttTypes, ttTypesCount, id);
+  const char* r = ttDbTypeLabel(id);
+  return r ? r : "";
 }
 static float ttLookupDiameter(uint8_t id) {
-  for (int i = 0; i < ttDiametersCount; i++)
-    if (ttDiameters[i].id == id) return ttDiameters[i].mm;
-  return 0.0f;
+  bool found = false;
+  float mm = ttDbDiameter(id, &found);
+  return found ? mm : 0.0f;
 }
 static uint16_t ttClampU16(float v) {
   if (v < 0.0f) return 0;
@@ -90,9 +92,8 @@ static uint16_t ttClampU16(float v) {
 // Convert a raw TigerTag measure value using its ID Unit:
 // weights -> grams, volumes -> millilitres; unknown/unset units default to g.
 static float ttConvertMeasure(uint32_t raw, uint8_t unitId, char* unitOut, size_t unitOutSize) {
-  const char* label = "";
-  for (int i = 0; i < ttUnitsCount; i++)
-    if ((uint8_t)ttUnits[i].id == unitId) { label = ttUnits[i].label; break; }
+  const char* label = ttDbUnitLabel(unitId);
+  if (!label) label = "";
   float v = (float)raw;
   const char* out = "g";
   if (strcmp(label, "mg") == 0)      { v /= 1000.0f; out = "g"; }
@@ -129,6 +130,24 @@ static void copyUtf8Field(char* dst, size_t dstSize, const uint8_t* src, size_t 
   }
   memcpy(dst, src, n);
   dst[n] = '\0';
+}
+
+static int hexNibble(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  return -1;
+}
+static bool parseUidHex7(const char* uid, uint8_t out[7]) {
+  if (!uid) return false;
+  if (strlen(uid) < 14) return false;
+  for (int i = 0; i < 7; i++) {
+    int hi = hexNibble(uid[i * 2]);
+    int lo = hexNibble(uid[i * 2 + 1]);
+    if (hi < 0 || lo < 0) return false;
+    out[i] = (uint8_t)((hi << 4) | lo);
+  }
+  return true;
 }
 
 bool TagParser::parseTigerTag(uint8_t* data, uint16_t length, const char* uid, SpoolInfo &info) {
@@ -219,6 +238,24 @@ bool TagParser::parseTigerTag(uint8_t* data, uint16_t length, const char* uid, S
   }
   info.customMessage[0] = '\0';
   if (length >= 76) copyUtf8Field(info.customMessage, sizeof(info.customMessage), data + 48, 28);
+
+  // Offline ECDSA-P256 verification: SHA-256(UID7 || ID TigerTag || ID Product)
+  // over the raw 64-byte r||s signature at user-data offset +80..+143.
+  uint8_t sigStatus = TT_SIG_NONE;
+  if (!isInit) {
+    sigStatus = TT_SIG_UNVERIFIED;
+    if (length >= 144) {
+      uint8_t uid7[7];
+      if (parseUidHex7(uid, uid7))
+        sigStatus = ttVerifySignature(uid7, magic, productId, data + 80);
+    }
+  }
+  info.ttSigStatus = sigStatus;
+  snprintf(info.detailedType, sizeof(info.detailedType), "%s",
+           isInit ? "TigerTag Init"
+                  : (productId != 0xFFFFFFFFUL
+                         ? (sigStatus == TT_SIG_VALID ? "TigerTag+ Certified" : "TigerTag+")
+                         : "TigerTag"));
 
   info.tagReadSuccess = true;
   return true;

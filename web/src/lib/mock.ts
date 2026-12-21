@@ -255,6 +255,11 @@ export class MockBackend implements Backend {
     return { size: file.size };
   }
 
+  async syncTigerTag() {
+    await sleep(400);
+    return { ok: true, syncing: false, message: 'TigerTag tables are up to date' };
+  }
+
   async reboot(): Promise<void> {
     await sleep(200);
     this.startedAt = Date.now();
