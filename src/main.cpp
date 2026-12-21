@@ -397,7 +397,6 @@ void loop() {
       }
     }
   }
-
 }
 
 void connectWiFi() {

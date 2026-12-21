@@ -387,7 +387,10 @@ void WebInterface::handleTigerTagSync() {
 }
 
 void WebInterface::handleStatus() {
-  DynamicJsonDocument doc(12288);
+  // Static document avoids heap-allocation failures under fragmented heap
+  // (which previously produced an empty "{}" status response).
+  static StaticJsonDocument<8192> doc;
+  doc.clear();
   JsonObject meta = doc.createNestedObject("meta");
   addMetaJson(meta);
 
