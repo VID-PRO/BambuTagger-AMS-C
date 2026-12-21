@@ -62,6 +62,23 @@ void connectWiFi();
 void startCaptivePortal();
 void updateLedStatus();
 
+// TigerTag HTTPS sync needs mbedTLS heap. Temporarily release the MQTT TLS
+// client from the main loop while the background sync task talks to the API.
+static volatile bool ttNetPauseRequest = false;
+static volatile bool ttNetPaused = false;
+static bool ttNetworkBusyHook(bool busy) {
+  if (busy) {
+    ttNetPauseRequest = true;
+    uint32_t t0 = millis();
+    while (!ttNetPaused && (uint32_t)(millis() - t0) < 3000) {
+      vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    return ttNetPaused;
+  }
+  ttNetPauseRequest = false;
+  return true;
+}
+
 SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 
 void setup() {
@@ -81,6 +98,7 @@ void setup() {
   } else {
     Serial.println(F("SPIFFS mount failed - using embedded TigerTag tables"));
   }
+  ttRuntimeSetNetworkBusyHook(ttNetworkBusyHook);
 
   displayManager.begin(cfg.deviceName);
   Serial.println(F("TFT initialized"));
@@ -184,11 +202,25 @@ void loop() {
   if (apMode) {
     dnsServer.processNextRequest();
   }
-  if (wifiConnected) {
-    static unsigned long lastMqttLoop = 0;
-    if (millis() - lastMqttLoop > 200) {
-      lastMqttLoop = millis();
-      bambuPrinter.update();
+  static bool mqttPausedForSync = false;
+  if (ttNetPauseRequest) {
+    if (!mqttPausedForSync) {
+      if (wifiConnected) bambuPrinter.releaseForSync();
+      mqttPausedForSync = true;
+      ttNetPaused = true;
+    }
+  } else {
+    if (mqttPausedForSync) {
+      if (wifiConnected) bambuPrinter.restoreAfterSync();
+      mqttPausedForSync = false;
+      ttNetPaused = false;
+    }
+    if (wifiConnected) {
+      static unsigned long lastMqttLoop = 0;
+      if (millis() - lastMqttLoop > 200) {
+        lastMqttLoop = millis();
+        bambuPrinter.update();
+      }
     }
   }
 

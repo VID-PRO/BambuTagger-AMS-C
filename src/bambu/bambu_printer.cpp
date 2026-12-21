@@ -43,6 +43,33 @@ void BambuPrinter::begin(const SystemConfig &cfg) {
   mqttClient->setBufferSize(MQTT_BUFFER_SIZE);
 }
 
+void BambuPrinter::releaseForSync() {
+  handleWifiLost();
+  if (mqttClient) {
+    delete mqttClient;
+    mqttClient = nullptr;
+  }
+  state = PRINTER_DISCONNECTED;
+  printerOnline = false;
+}
+
+void BambuPrinter::restoreAfterSync() {
+  if (!config.mqttEnabled || mqttClient) return;
+  if (config.mqttUseTLS) {
+    if (!tlsClient) tlsClient = new WiFiClientSecure();
+    tlsClient->setInsecure();
+    mqttClient = new PubSubClient(*tlsClient);
+  } else {
+    if (!tcpClient) tcpClient = new WiFiClient();
+    mqttClient = new PubSubClient(*tcpClient);
+  }
+  if (!mqttClient) return;
+  mqttClient->setServer(config.printerIP, config.printerPort);
+  mqttClient->setCallback(staticMqttCallback);
+  mqttClient->setBufferSize(MQTT_BUFFER_SIZE);
+  lastReconnectAttempt = 0;
+}
+
 void BambuPrinter::update() {
   if (!config.mqttEnabled || !mqttClient) return;
 

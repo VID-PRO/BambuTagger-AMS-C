@@ -50,6 +50,7 @@ struct TtRuntimeStatus {
   uint32_t counts[TT_RT_DATASET_COUNT];     // runtime entries (0 if dataset not loaded)
   uint32_t totalCounts[TT_RT_DATASET_COUNT];// built-in embedded entries
   uint64_t stamps[TT_RT_DATASET_COUNT];     // last synced dataset timestamps (ms)
+  char diag[256];                           // last network sync diagnostics
 };
 
 void ttRuntimeBegin(fs::FS* fs, const char* dir);
@@ -60,6 +61,11 @@ void ttRuntimeResetCache();
 // Optional hook invoked around flash cache reads/writes (Touch pauses display updates).
 typedef void (*TtStorageBusyHook)(bool busy);
 void ttRuntimeSetStorageBusyHook(TtStorageBusyHook hook);
+// Optional hook invoked from the background sync task to pause other TLS
+// consumers (e.g. MQTT) while HTTPS downloads run. May block briefly until
+// the main loop has released memory.
+typedef bool (*TtNetworkBusyHook)(bool busy);
+void ttRuntimeSetNetworkBusyHook(TtNetworkBusyHook hook);
 
 // Lookup helpers: runtime (synced) tables first, embedded tables as fallback.
 // Return nullptr when an id is unknown.

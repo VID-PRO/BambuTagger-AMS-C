@@ -57,6 +57,10 @@ public:
   float getAmsHumidity(uint8_t amsId) const;
   void reconnect();
   void handleWifiLost();
+  // Temporarily release the TLS context and MQTT buffer so HTTPS sync/OTA
+  // gets enough contiguous heap; restoreAfterSync() recreates the client.
+  void releaseForSync();
+  void restoreAfterSync();
 
 private:
   void mqttCallback(char* topic, byte* payload, unsigned int length);

@@ -47,13 +47,16 @@ static uint64_t sStamps[TT_RT_DATASET_COUNT];
 static volatile bool sSyncRunning = false;
 static volatile uint8_t sState = TT_RT_STATE_IDLE;
 static char sMessage[96] = "Embedded tables active";
+static char sDiag[256] = "";
 static TaskHandle_t sSyncTask = nullptr;
 static bool sAutoStarted = false;
 static uint32_t sAutoFirstWifiMs = 0;
 static uint32_t sAutoLastAttemptMs = 0;
 static TtStorageBusyHook sStorageHook = nullptr;
+static TtNetworkBusyHook sNetworkHook = nullptr;
 
 void ttRuntimeSetStorageBusyHook(TtStorageBusyHook hook) { sStorageHook = hook; }
+void ttRuntimeSetNetworkBusyHook(TtNetworkBusyHook hook) { sNetworkHook = hook; }
 
 struct RtStoragePause {
   bool active;
@@ -91,34 +94,83 @@ static char* rtStrdup(const char* s) {
   return p;
 }
 
+static void rtFreeDataset(RtTables& t, int which) {
+  switch (which) {
+    case TT_RT_VERSIONS:
+      if (t.versions) {
+        for (int i = 0; i < t.versionsCount; i++) free(t.versions[i].publicKey);
+        delete[] t.versions;
+      }
+      t.versions = nullptr; t.versionsCount = 0; break;
+    case TT_RT_TYPES:
+      if (t.types) {
+        for (int i = 0; i < t.typesCount; i++) free(t.types[i].label);
+        delete[] t.types;
+      }
+      t.types = nullptr; t.typesCount = 0; break;
+    case TT_RT_BRANDS:
+      if (t.brands) {
+        for (int i = 0; i < t.brandsCount; i++) free(t.brands[i].label);
+        delete[] t.brands;
+      }
+      t.brands = nullptr; t.brandsCount = 0; break;
+    case TT_RT_DIAMETERS:
+      delete[] t.diameters; t.diameters = nullptr; t.diametersCount = 0; break;
+    case TT_RT_MATERIALS:
+      if (t.materials) {
+        for (int i = 0; i < t.materialsCount; i++) {
+          free(t.materials[i].label); free(t.materials[i].matType); free(t.materials[i].filledType);
+        }
+        delete[] t.materials;
+      }
+      t.materials = nullptr; t.materialsCount = 0; break;
+    case TT_RT_ASPECTS:
+      if (t.aspects) {
+        for (int i = 0; i < t.aspectsCount; i++) free(t.aspects[i].label);
+        delete[] t.aspects;
+      }
+      t.aspects = nullptr; t.aspectsCount = 0; break;
+    case TT_RT_UNITS:
+      if (t.units) {
+        for (int i = 0; i < t.unitsCount; i++) { free(t.units[i].label); free(t.units[i].type); }
+        delete[] t.units;
+      }
+      t.units = nullptr; t.unitsCount = 0; break;
+  }
+  t.loaded[which] = false;
+}
+
+static void rtMoveDataset(RtTables& dst, RtTables& src, int which) {
+  rtFreeDataset(dst, which);
+  switch (which) {
+    case TT_RT_VERSIONS:
+      dst.versions = src.versions; dst.versionsCount = src.versionsCount;
+      src.versions = nullptr; src.versionsCount = 0; break;
+    case TT_RT_TYPES:
+      dst.types = src.types; dst.typesCount = src.typesCount;
+      src.types = nullptr; src.typesCount = 0; break;
+    case TT_RT_BRANDS:
+      dst.brands = src.brands; dst.brandsCount = src.brandsCount;
+      src.brands = nullptr; src.brandsCount = 0; break;
+    case TT_RT_DIAMETERS:
+      dst.diameters = src.diameters; dst.diametersCount = src.diametersCount;
+      src.diameters = nullptr; src.diametersCount = 0; break;
+    case TT_RT_MATERIALS:
+      dst.materials = src.materials; dst.materialsCount = src.materialsCount;
+      src.materials = nullptr; src.materialsCount = 0; break;
+    case TT_RT_ASPECTS:
+      dst.aspects = src.aspects; dst.aspectsCount = src.aspectsCount;
+      src.aspects = nullptr; src.aspectsCount = 0; break;
+    case TT_RT_UNITS:
+      dst.units = src.units; dst.unitsCount = src.unitsCount;
+      src.units = nullptr; src.unitsCount = 0; break;
+  }
+  dst.loaded[which] = true;
+  src.loaded[which] = false;
+}
+
 static void rtFreeTables(RtTables& t) {
-  if (t.brands) {
-    for (int i = 0; i < t.brandsCount; i++) free(t.brands[i].label);
-    delete[] t.brands;
-  }
-  if (t.materials) {
-    for (int i = 0; i < t.materialsCount; i++) {
-      free(t.materials[i].label); free(t.materials[i].matType); free(t.materials[i].filledType);
-    }
-    delete[] t.materials;
-  }
-  if (t.aspects) {
-    for (int i = 0; i < t.aspectsCount; i++) free(t.aspects[i].label);
-    delete[] t.aspects;
-  }
-  if (t.types) {
-    for (int i = 0; i < t.typesCount; i++) free(t.types[i].label);
-    delete[] t.types;
-  }
-  if (t.units) {
-    for (int i = 0; i < t.unitsCount; i++) { free(t.units[i].label); free(t.units[i].type); }
-    delete[] t.units;
-  }
-  if (t.versions) {
-    for (int i = 0; i < t.versionsCount; i++) free(t.versions[i].publicKey);
-    delete[] t.versions;
-  }
-  if (t.diameters) delete[] t.diameters;
+  for (int i = 0; i < TT_RT_DATASET_COUNT; i++) rtFreeDataset(t, i);
   memset(&t, 0, sizeof(t));
 }
 
@@ -398,6 +450,7 @@ void ttRuntimeGetStatus(TtRuntimeStatus* out) {
   out->syncing = sSyncRunning;
   out->state = sState;
   strncpy(out->message, sMessage, sizeof(out->message) - 1);
+  strncpy(out->diag, sDiag, sizeof(out->diag) - 1);
   for (int i = 0; i < TT_RT_DATASET_COUNT; i++) {
     if (sTables.loaded[i]) out->loadedMask |= (1u << i);
     out->stamps[i] = sStamps[i];
@@ -438,23 +491,44 @@ void ttRuntimeResetCache() {
 // ---------------------------------------------------------------------------
 static bool rtHttpBegin(WiFiClientSecure& client, HTTPClient& http, const String& url) {
   client.setInsecure();
-  client.setTimeout(12000);
-  http.setConnectTimeout(8000);
-  http.setTimeout(15000);
+  client.setTimeout(20000);
+  http.setConnectTimeout(10000);
+  http.setTimeout(25000);
   if (!http.begin(client, url)) return false;
   http.addHeader("User-Agent", "BambuTagger-TigerTag/1.0");
   return true;
+}
+
+static void rtDiagAppend(const char* fmt, ...) {
+  char part[96];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(part, sizeof(part), fmt, ap);
+  va_end(ap);
+  size_t used = strlen(sDiag);
+  if (used + 1 < sizeof(sDiag))
+    strncat(sDiag, part, sizeof(sDiag) - used - 1);
 }
 
 static bool rtFetchManifest(bool useApi, uint64_t stamps[TT_RT_DATASET_COUNT]) {
   WiFiClientSecure client;
   HTTPClient http;
   String url = useApi ? String(kApiBase) + "all/last_update" : String(kGhBase) + "last_update.json";
-  if (!rtHttpBegin(client, http, url)) return false;
+  if (!rtHttpBegin(client, http, url)) {
+    rtDiagAppend("%s=begin(h=%u,m=%u); ", useApi ? "api" : "gh", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+    return false;
+  }
   int code = http.GET();
-  if (code != HTTP_CODE_OK) { http.end(); return false; }
+  if (code != HTTP_CODE_OK) {
+    rtDiagAppend("%s=%d:%s(h=%u,m=%u); ", useApi ? "api" : "gh", code,
+                 HTTPClient::errorToString(code).c_str(), ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+    http.end();
+    return false;
+  }
   String body = http.getString();
   http.end();
+  rtDiagAppend("%s=200(%u)(h=%u,m=%u); ", useApi ? "api" : "gh", (unsigned)body.length(),
+               ESP.getFreeHeap(), ESP.getMaxAllocHeap());
   if (body.length() < 10) return false;
 
   bool okAll = true;
@@ -472,15 +546,99 @@ static bool rtFetchManifest(bool useApi, uint64_t stamps[TT_RT_DATASET_COUNT]) {
   return okAll;
 }
 
-static bool rtDownloadDataset(int which, bool useApi, RtTables& t) {
-  WiFiClientSecure client;
-  HTTPClient http;
-  String url = useApi ? String(kApiBase) + kApiPaths[which]
-                      : String(kGhBase) + kGhFiles[which];
-  if (!rtHttpBegin(client, http, url)) return false;
-  int code = http.GET();
-  if (code != HTTP_CODE_OK) { http.end(); return false; }
+// Stream adapter that decodes HTTP transfer framing on the fly: fixed
+// Content-Length bodies are limited to the declared size, chunked bodies are
+// de-chunked. This lets ArduinoJson filter directly into a small document
+// without allocating the full response body on a fragmented heap.
+class RtBodyStream : public Stream {
+public:
+  RtBodyStream(WiFiClient& src, int contentLength)
+      : _src(&src), _identity(contentLength >= 0),
+        _identityRemaining(contentLength > 0 ? (uint32_t)contentLength : 0),
+        _done(contentLength == 0), _chunkRemaining(0), _needCrlf(false),
+        _bufPos(0), _bufLen(0) {}
 
+  int available() override { return (int)(_bufLen - _bufPos); }
+  int read() override {
+    if (_bufPos >= _bufLen && !fill()) return -1;
+    return _buf[_bufPos++];
+  }
+  int peek() override {
+    if (_bufPos >= _bufLen && !fill()) return -1;
+    return _buf[_bufPos];
+  }
+  size_t readBytes(uint8_t* buffer, size_t length) override {
+    size_t total = 0;
+    while (total < length) {
+      if (_bufPos >= _bufLen && !fill()) break;
+      size_t n = length - total;
+      size_t avail = _bufLen - _bufPos;
+      if (n > avail) n = avail;
+      memcpy(buffer + total, _buf + _bufPos, n);
+      _bufPos += n;
+      total += n;
+    }
+    return total;
+  }
+  size_t write(uint8_t) override { return 0; }
+  size_t write(const uint8_t* buffer, size_t size) override {
+    (void)buffer; (void)size; return 0;
+  }
+  void flush() override {}
+
+private:
+  bool fill() {
+    _bufPos = 0;
+    _bufLen = 0;
+    if (_done) return false;
+    if (_identity) {
+      if (_identityRemaining == 0) { _done = true; return false; }
+      size_t want = _identityRemaining < (uint32_t)sizeof(_buf) ? (size_t)_identityRemaining : sizeof(_buf);
+      int n = _src->readBytes(_buf, want);
+      if (n <= 0) { _done = true; return false; }
+      _bufLen = (size_t)n;
+      _identityRemaining -= (uint32_t)n;
+      return true;
+    }
+    while (_chunkRemaining == 0) {
+      if (_needCrlf) {
+        uint8_t crlf[2];
+        if (_src->readBytes(crlf, 2) != 2) { _done = true; return false; }
+        _needCrlf = false;
+      }
+      String header = _src->readStringUntil('\n');
+      if (header.length() == 0) { _done = true; return false; }
+      header.trim();
+      int semi = header.indexOf(';');
+      if (semi >= 0) header = header.substring(0, semi);
+      long len = strtol(header.c_str(), nullptr, 16);
+      if (len <= 0) { _done = true; return false; }
+      _chunkRemaining = len;
+    }
+    size_t want = _chunkRemaining > (long)sizeof(_buf) ? sizeof(_buf) : (size_t)_chunkRemaining;
+    int n = _src->readBytes(_buf, want);
+    if (n <= 0) { _done = true; return false; }
+    _bufLen = (size_t)n;
+    _chunkRemaining -= n;
+    if (_chunkRemaining == 0) _needCrlf = true;
+    return true;
+  }
+
+  WiFiClient* _src;
+  bool _identity;
+  uint32_t _identityRemaining;
+  bool _done;
+  long _chunkRemaining;
+  bool _needCrlf;
+  uint8_t _buf[512];
+  size_t _bufPos;
+  size_t _bufLen;
+};
+
+static bool rtDownloadDataset(int which, bool useApi, RtTables& t) {
+  // Allocate the parsing document before the TLS client: its allocations
+  // fragment the heap, while the JSON document only needs to coexist with
+  // the TLS context afterwards.
   DynamicJsonDocument filter(512);
   size_t cap = 4096;
   switch (which) {
@@ -501,12 +659,38 @@ static bool rtDownloadDataset(int which, bool useApi, RtTables& t) {
       filter[0]["id"] = true; filter[0]["label"] = true; filter[0]["type"] = true; cap = 2048; break;
   }
   DynamicJsonDocument doc(cap);
+
+  WiFiClientSecure client;
+  HTTPClient http;
+  String url = useApi ? String(kApiBase) + kApiPaths[which]
+                      : String(kGhBase) + kGhFiles[which];
+  if (!rtHttpBegin(client, http, url)) {
+    rtDiagAppend("%s=%s:begin; ", useApi ? "api" : "gh", kDatasetNames[which]);
+    return false;
+  }
+  int code = http.GET();
+  if (code != HTTP_CODE_OK) {
+    rtDiagAppend("%s=%s:%d(h=%u,m=%u); ", useApi ? "api" : "gh", kDatasetNames[which], code,
+                 ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+    http.end();
+    return false;
+  }
+  int expected = http.getSize();
+  WiFiClient& raw = http.getStream();
+  RtBodyStream bodyStream(raw, expected);
   DeserializationError err = deserializeJson(
-      doc, http.getStream(), DeserializationOption::Filter(filter));
+      doc, bodyStream, DeserializationOption::Filter(filter));
   http.end();
-  if (err != DeserializationError::Ok) return false;
+  if (err != DeserializationError::Ok) {
+    rtDiagAppend("%s=%s:parse(%s,size=%d,h=%u,m=%u); ", useApi ? "api" : "gh", kDatasetNames[which],
+                 err.c_str(), expected, ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+    return false;
+  }
   JsonArray arr = doc.as<JsonArray>();
-  if (arr.isNull()) return false;
+  if (arr.isNull()) {
+    rtDiagAppend("%s=%s:array(size=%d); ", useApi ? "api" : "gh", kDatasetNames[which], expected);
+    return false;
+  }
   size_t n = arr.size();
 
   switch (which) {
@@ -653,11 +837,25 @@ static void rtSyncTask(void* param) {
   (void)param;
   RtTables working;
   memset(&working, 0, sizeof(working));
-  bool haveWorking = false;
   uint64_t localStamps[TT_RT_DATASET_COUNT];
   memset(localStamps, 0, sizeof(localStamps));
 
   rtSetState(TT_RT_STATE_CHECKING, "Checking TigerTag database updates...");
+
+  // Free shared TLS/heap resources (e.g. MQTT) before opening HTTPS sessions.
+  if (sNetworkHook) sNetworkHook(true);
+
+  {
+    sDiag[0] = '\0';
+    IPAddress ip;
+    uint32_t t0 = millis();
+    bool ok = WiFi.hostByName("api.tigertag.io", ip);
+    rtDiagAppend("dnsApi=%d/%s/%ums ", ok ? 1 : 0, ip.toString().c_str(), (unsigned)(millis() - t0));
+    memset(&ip, 0, sizeof(ip));
+    t0 = millis();
+    ok = WiFi.hostByName("raw.githubusercontent.com", ip);
+    rtDiagAppend("dnsGh=%d/%s/%ums; ", ok ? 1 : 0, ip.toString().c_str(), (unsigned)(millis() - t0));
+  }
 
   bool sourceApi = true;
   uint64_t remoteStamps[TT_RT_DATASET_COUNT];
@@ -669,28 +867,25 @@ static void rtSyncTask(void* param) {
   if (!manifestOk) {
     rtSetState(TT_RT_STATE_ERROR, "TigerTag API/GitHub unreachable - using local tables");
     sSyncRunning = false;
+    if (sNetworkHook) sNetworkHook(false);
     vTaskDelete(nullptr);
     return;
   }
 
-  // Snapshot current runtime tables + stamps.
+  // Snapshot stamps + loaded mask without cloning the whole database yet:
+  // cloning hundreds of small strings before the HTTPS downloads fragments
+  // the heap and starves the TLS/JSON buffers.
+  bool currentLoaded[TT_RT_DATASET_COUNT];
   rtLock();
   memcpy(localStamps, sStamps, sizeof(localStamps));
-  bool cloned = rtCloneTables(sTables, working);
+  for (int i = 0; i < TT_RT_DATASET_COUNT; i++) currentLoaded[i] = sTables.loaded[i];
   rtUnlock();
-  if (!cloned) {
-    rtSetState(TT_RT_STATE_ERROR, "Out of memory while syncing TigerTag tables");
-    sSyncRunning = false;
-    vTaskDelete(nullptr);
-    return;
-  }
-  haveWorking = true;
 
   bool changedAny = false;
   bool anyError = false;
   int updatedCount = 0;
   for (int i = 0; i < TT_RT_DATASET_COUNT; i++) {
-    bool need = !working.loaded[i] || remoteStamps[i] != localStamps[i];
+    bool need = !currentLoaded[i] || remoteStamps[i] != localStamps[i];
     if (!need) continue;
     rtSetState(TT_RT_STATE_UPDATING, "Updating TigerTag %s...", kDatasetNames[i]);
     bool ok = false;
@@ -706,15 +901,31 @@ static void rtSyncTask(void* param) {
   }
 
   if (changedAny) {
-    rtSaveCache(working, localStamps);
+    // Build a complete new generation only after all downloads are done, so
+    // HTTPS clients no longer compete with the cloned tables for heap.
+    RtTables next;
+    memset(&next, 0, sizeof(next));
     rtLock();
-    memcpy(sStamps, localStamps, sizeof(sStamps));
+    bool cloned = rtCloneTables(sTables, next);
     rtUnlock();
-    rtCommit(working);
-    haveWorking = false;
+    if (cloned) {
+      for (int i = 0; i < TT_RT_DATASET_COUNT; i++) {
+        if (working.loaded[i]) rtMoveDataset(next, working, i);
+      }
+      rtSaveCache(next, localStamps);
+      rtLock();
+      memcpy(sStamps, localStamps, sizeof(sStamps));
+      rtUnlock();
+      rtCommit(next);
+    } else {
+      anyError = true;
+      updatedCount = 0;
+    }
   }
-  if (haveWorking) rtFreeTables(working);
+  rtFreeTables(working);
 
+  rtDiagAppend("upd=%d err=%d h=%u,m=%u; ", updatedCount, anyError ? 1 : 0,
+               ESP.getFreeHeap(), ESP.getMaxAllocHeap());
   if (anyError) {
     rtSetState(TT_RT_STATE_ERROR, updatedCount > 0
         ? "TigerTag partially updated (%d tables) - will retry"
@@ -725,6 +936,7 @@ static void rtSyncTask(void* param) {
     rtSetState(TT_RT_STATE_DONE, "TigerTag tables are up to date");
   }
   sSyncRunning = false;
+  if (sNetworkHook) sNetworkHook(false);
   vTaskDelete(nullptr);
 }
 
@@ -745,6 +957,16 @@ bool ttRuntimeSyncStart() {
 }
 
 void ttRuntimeAutoTick(bool wifiConnected) {
+  // The previous table generation is only kept until the sync task has
+  // committed; free it from the main loop task, where no lookup is in flight.
+  if (!sSyncRunning && sHasRetired) {
+    rtLock();
+    if (sHasRetired) {
+      rtFreeTables(sRetired);
+      sHasRetired = false;
+    }
+    rtUnlock();
+  }
   if (!wifiConnected) return;
   if (sSyncRunning) return;
   uint32_t now = millis();

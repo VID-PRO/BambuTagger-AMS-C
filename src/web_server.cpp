@@ -300,6 +300,7 @@ void WebInterface::addMetaJson(JsonObject o) {
   o["uptimeSec"] = (uint32_t)(millis() / 1000UL);
   o["heapFree"] = (uint32_t)ESP.getFreeHeap();
   o["heapTotal"] = (uint32_t)ESP.getHeapSize();
+  o["maxAlloc"] = (uint32_t)ESP.getMaxAllocHeap();
   o["psramFree"] = (uint32_t)ESP.getFreePsram();
   o["psramTotal"] = (uint32_t)ESP.getPsramSize();
   o["flashUsed"] = (uint32_t)ESP.getSketchSize();
@@ -342,6 +343,7 @@ static void addTigerTagRuntimeJson(JsonObject root) {
   root["syncing"] = st.syncing;
   root["state"] = (int)st.state;
   root["message"] = st.message;
+  root["diag"] = st.diag;
   root["loadedMask"] = st.loadedMask;
   static const char* const names[TT_RT_DATASET_COUNT] = {
     "versions", "types", "brands", "diameters", "materials", "aspects", "units"
@@ -377,7 +379,7 @@ void WebInterface::handleTigerTagSync() {
 }
 
 void WebInterface::handleStatus() {
-  DynamicJsonDocument doc(20480);
+  DynamicJsonDocument doc(12288);
   JsonObject meta = doc.createNestedObject("meta");
   addMetaJson(meta);
 
