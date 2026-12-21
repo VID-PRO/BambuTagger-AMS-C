@@ -52,6 +52,7 @@ char bmeDiag[128] = "not probed";
 
 bool wifiConnected = false;
 bool apMode = false;
+static uint8_t lastStaChannel = 1;   // last known 2.4 GHz channel of the router
 static bool bambuPrinterStarted = false;
 String localIP = "";
 const byte DNS_PORT = 53;
@@ -61,6 +62,10 @@ void performOTAUpdate();
 void connectWiFi();
 void startCaptivePortal();
 void updateLedStatus();
+static void rememberStaChannel() {
+  uint8_t ch = WiFi.channel();
+  if (ch >= 1 && ch <= 14) lastStaChannel = ch;
+}
 
 // TigerTag HTTPS sync needs mbedTLS heap. Temporarily release the MQTT TLS
 // client from the main loop while the background sync task talks to the API.
@@ -240,6 +245,7 @@ void loop() {
     if (!apMode) {
       if (st == WL_CONNECTED) {
         wifiLostAt = 0;
+        rememberStaChannel();
         if (!wifiConnected) {
           wifiConnected = true;
           localIP = WiFi.localIP().toString();
@@ -289,6 +295,7 @@ void loop() {
       // Hotspot is active: keep it running while retrying the saved STA.
       if (strlen(cfg.wifiSSID) > 0) {
         if (st == WL_CONNECTED) {
+          rememberStaChannel();
           localIP = WiFi.localIP().toString();
           dnsServer.stop();
           WiFi.softAPdisconnect(true);
@@ -299,7 +306,9 @@ void loop() {
           wifiLostAt = 0;
           lastStaRetry = now;
           Serial.print(F("WiFi connected (AP fallback)! IP: "));
-          Serial.println(localIP);
+          Serial.print(localIP);
+          Serial.print(F(" ch="));
+          Serial.println(lastStaChannel);
           if (!bambuPrinterStarted) {
             bambuPrinter.begin(cfg);
             bambuPrinterStarted = true;
@@ -313,13 +322,18 @@ void loop() {
           webInterface.updateStatus(true, localIP.c_str(), false, false);
         } else if (now - lastStaRetry >= 30000) {
           lastStaRetry = now;
-          Serial.println(F("AP mode: retrying STA connection..."));
+          Serial.print(F("AP mode: retrying STA connection on ch="));
+          Serial.println(lastStaChannel);
           if (WiFi.getMode() != WIFI_AP_STA) {
             WiFi.mode(WIFI_AP_STA);
             delay(50);
           }
+          WiFi.setSleep(false);
           WiFi.disconnect(false, false);
-          WiFi.begin(cfg.wifiSSID, cfg.wifiPassword);
+          delay(20);
+          // AP and STA share one radio; keep STA on the AP's channel so the
+          // retry does not fail while the captive portal is active.
+          WiFi.begin(cfg.wifiSSID, cfg.wifiPassword, lastStaChannel);
         }
       }
     }
@@ -410,9 +424,12 @@ void connectWiFi() {
   if (WiFi.status() == WL_CONNECTED) {
     wifiConnected = true;
     apMode = false;
+    rememberStaChannel();
     localIP = WiFi.localIP().toString();
     Serial.print(F("Connected! IP: "));
-    Serial.println(localIP);
+    Serial.print(localIP);
+    Serial.print(F(" ch="));
+    Serial.println(lastStaChannel);
     displayManager.showOtaProgress("WiFi Connected", localIP.c_str());
 
     if (MDNS.begin(cfg.deviceName)) {
@@ -438,7 +455,7 @@ void startCaptivePortal() {
 
   IPAddress apIP(192, 168, 4, 1);
   WiFi.softAPConfig(apIP, apIP, IPAddress(255, 255, 255, 0));
-  bool ok = WiFi.softAP(cfg.deviceName, AP_PASSWORD, 1, 0, 4);
+  bool ok = WiFi.softAP(cfg.deviceName, AP_PASSWORD, lastStaChannel, 0, 4);
   delay(100);
   localIP = "192.168.4.1";
 
@@ -450,6 +467,8 @@ void startCaptivePortal() {
   Serial.print(cfg.deviceName);
   Serial.print(F(" (WPA2, password "));
   Serial.print(F(AP_PASSWORD));
+  Serial.print(F(", ch="));
+  Serial.print(lastStaChannel);
   Serial.println(F(")"));
   Serial.println(F("Connect and visit http://192.168.4.1"));
 
