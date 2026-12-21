@@ -251,6 +251,7 @@ void loop() {
         rememberStaChannel();
         if (!wifiConnected) {
           wifiConnected = true;
+          WiFi.setTxPower(WIFI_POWER_11dBm);
           localIP = WiFi.localIP().toString();
           Serial.print(F("WiFi connected! IP: "));
           Serial.println(localIP);
@@ -309,6 +310,7 @@ void loop() {
           wifiLostAt = 0;
           lastStaRetry = now;
           WiFi.setSleep(WIFI_PS_NONE);
+          WiFi.setTxPower(WIFI_POWER_11dBm);
           lastWifiRssi = WiFi.RSSI();
           Serial.print(F("WiFi connected (AP fallback)! IP: "));
           Serial.print(localIP);
@@ -444,6 +446,7 @@ void connectWiFi() {
     rememberStaChannel();
     localIP = WiFi.localIP().toString();
     WiFi.setSleep(WIFI_PS_NONE);
+    WiFi.setTxPower(WIFI_POWER_11dBm);
     lastWifiRssi = WiFi.RSSI();
     Serial.print(F("Connected! IP: "));
     Serial.print(localIP);
