@@ -48,6 +48,7 @@ bool bmeOk = false;
 
 bool wifiConnected = false;
 bool apMode = false;
+static bool bambuPrinterStarted = false;
 String localIP = "";
 const byte DNS_PORT = 53;
 
@@ -114,6 +115,7 @@ void setup() {
 
   if (wifiConnected) {
     bambuPrinter.begin(cfg);
+    bambuPrinterStarted = true;
   }
 
   webInterface.begin(cfg, &rfidManager, &bambuPrinter, handleReboot, performOTAUpdate);
@@ -147,29 +149,104 @@ void loop() {
     }
   }
 
-  static unsigned long lastReconnectCheck = 0;
+  static unsigned long lastWifiCheck = 4100;
+  static unsigned long wifiLostAt = 0;
+  static unsigned long lastStaRetry = 0;
   static unsigned long lastLedUpdate = 0;
   static unsigned long lastDisplayUpdate = 0;
   static unsigned long lastMqttUpdate = 0;
   unsigned long now = millis();
 
-  if (apMode && strlen(cfg.wifiSSID) > 0 && now - lastReconnectCheck > 30000) {
-    lastReconnectCheck = now;
-    Serial.println(F("AP Mode: retrying STA connection..."));
-    WiFi.begin(cfg.wifiSSID, cfg.wifiPassword);
-  }
-
-  if (WiFi.status() == WL_CONNECTED && apMode) {
-    apMode = false;
-    wifiConnected = true;
-    localIP = WiFi.localIP().toString();
-    dnsServer.stop();
-    Serial.print(F("WiFi connected! IP: "));
-    Serial.println(localIP);
-    displayManager.showOtaProgress("WiFi Connected", localIP.c_str());
-    bambuPrinter.begin(cfg);
-    if (MDNS.begin(cfg.deviceName)) {
-      Serial.println(F("mDNS responder started"));
+  // WiFi supervision: detect STA drops, retry for 15 s, then open the
+  // hotspot/captive portal while continuing background STA retries.
+  if (now - lastWifiCheck >= 1000) {
+    lastWifiCheck = now;
+    wl_status_t st = WiFi.status();
+    if (!apMode) {
+      if (st == WL_CONNECTED) {
+        wifiLostAt = 0;
+        if (!wifiConnected) {
+          wifiConnected = true;
+          localIP = WiFi.localIP().toString();
+          Serial.print(F("WiFi connected! IP: "));
+          Serial.println(localIP);
+          if (!bambuPrinterStarted) {
+            bambuPrinter.begin(cfg);
+            bambuPrinterStarted = true;
+          }
+          if (MDNS.begin(cfg.deviceName)) {
+            Serial.println(F("mDNS responder started"));
+          }
+          displayManager.showOtaProgress("WiFi Connected", localIP.c_str());
+          ledManager.setAllLeds(LED_WIFI_CONNECTED);
+          ledManager.update();
+          webInterface.updateStatus(true, localIP.c_str(), bambuPrinter.isConnected(),
+                                    (bambuPrinter.getState() == PRINTER_CONNECTED));
+        }
+      } else {
+        if (wifiConnected || wifiLostAt == 0) {
+          wifiConnected = false;
+          localIP = "";
+          if (wifiLostAt == 0) wifiLostAt = now ? now : 1;
+          lastStaRetry = now;
+          bambuPrinter.handleWifiLost();
+          MDNS.end();
+          webInterface.updateStatus(false, "", false, false);
+          Serial.println(F("WiFi connection lost - retrying..."));
+          ledManager.setAllLeds(LED_WIFI_DISCONNECTED);
+          ledManager.update();
+          displayManager.showOtaProgress("WiFi lost", "Reconnecting...");
+        }
+        if (wifiLostAt != 0 && (now - wifiLostAt) < 15000 && (now - lastStaRetry) >= 5000) {
+          lastStaRetry = now;
+          Serial.println(F("Retrying WiFi connection..."));
+          WiFi.disconnect(false, false);
+          WiFi.begin(cfg.wifiSSID, cfg.wifiPassword);
+        }
+        if (wifiLostAt != 0 && (now - wifiLostAt) >= 15000) {
+          Serial.println(F("WiFi lost for 15s - starting hotspot fallback"));
+          wifiLostAt = 0;
+          startCaptivePortal();
+          lastStaRetry = now;
+        }
+      }
+    } else {
+      // Hotspot is active: keep it running while retrying the saved STA.
+      if (strlen(cfg.wifiSSID) > 0) {
+        if (st == WL_CONNECTED) {
+          localIP = WiFi.localIP().toString();
+          dnsServer.stop();
+          WiFi.softAPdisconnect(true);
+          WiFi.mode(WIFI_STA);
+          WiFi.setSleep(false);
+          apMode = false;
+          wifiConnected = true;
+          wifiLostAt = 0;
+          lastStaRetry = now;
+          Serial.print(F("WiFi connected (AP fallback)! IP: "));
+          Serial.println(localIP);
+          if (!bambuPrinterStarted) {
+            bambuPrinter.begin(cfg);
+            bambuPrinterStarted = true;
+          }
+          if (MDNS.begin(cfg.deviceName)) {
+            Serial.println(F("mDNS responder started"));
+          }
+          displayManager.showOtaProgress("WiFi Connected", localIP.c_str());
+          ledManager.setAllLeds(LED_WIFI_CONNECTED);
+          ledManager.update();
+          webInterface.updateStatus(true, localIP.c_str(), false, false);
+        } else if (now - lastStaRetry >= 30000) {
+          lastStaRetry = now;
+          Serial.println(F("AP mode: retrying STA connection..."));
+          if (WiFi.getMode() != WIFI_AP_STA) {
+            WiFi.mode(WIFI_AP_STA);
+            delay(50);
+          }
+          WiFi.disconnect(false, false);
+          WiFi.begin(cfg.wifiSSID, cfg.wifiPassword);
+        }
+      }
     }
   }
 
@@ -201,8 +278,10 @@ void loop() {
     bool mqttOk = bambuPrinter.isConnected();
     webInterface.updateStatus(wifiConnected, localIP.c_str(), mqttOk,
                               (bambuPrinter.getState() == PRINTER_CONNECTED));
-    displayManager.update(displaySlots, wifiConnected, mqttOk,
-                          &bambuPrinter, cfg.amsUnit, bmeTemp, bmeHumidity);
+    if (!apMode) {
+      displayManager.update(displaySlots, wifiConnected, mqttOk,
+                            &bambuPrinter, cfg.amsUnit, bmeTemp, bmeHumidity);
+    }
   }
 
   if (now - lastMqttUpdate > (cfg.mqttUpdateIntervalMs > 0 ? cfg.mqttUpdateIntervalMs : 5000)) {
@@ -226,7 +305,7 @@ void loop() {
 
 void connectWiFi() {
   if (strlen(cfg.wifiSSID) == 0) {
-    Serial.println(F("No WiFi credentials configured — starting AP"));
+    Serial.println(F("No WiFi credentials configured - starting AP"));
     wifiConnected = false;
     startCaptivePortal();
     return;
@@ -235,8 +314,11 @@ void connectWiFi() {
   Serial.print(F("Connecting to WiFi: "));
   Serial.println(cfg.wifiSSID);
 
+  WiFi.persistent(false);
+  WiFi.setAutoReconnect(false);
   WiFi.setHostname(cfg.deviceName);
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
   WiFi.begin(cfg.wifiSSID, cfg.wifiPassword);
 
   ledManager.setAllLeds(LED_WIFI_DISCONNECTED);
@@ -263,30 +345,40 @@ void connectWiFi() {
     }
   } else {
     wifiConnected = false;
-    Serial.println(F("WiFi connection failed — starting AP"));
-    displayManager.showOtaProgress("WiFi Failed!", "Opening AP mode...");
+    Serial.println(F("WiFi connection failed - starting AP"));
     startCaptivePortal();
   }
 }
 
 void startCaptivePortal() {
   apMode = true;
-  WiFi.mode(WIFI_AP);
-  WiFi.softAP(cfg.deviceName, AP_PASSWORD);
+  wifiConnected = false;
+  MDNS.end();
+  WiFi.setAutoReconnect(false);
+  WiFi.disconnect(false, false);
+  bool wantStaRetry = strlen(cfg.wifiSSID) > 0;
+  WiFi.mode(wantStaRetry ? WIFI_AP_STA : WIFI_AP);
+  WiFi.setSleep(false);
   delay(100);
 
   IPAddress apIP(192, 168, 4, 1);
   WiFi.softAPConfig(apIP, apIP, IPAddress(255, 255, 255, 0));
+  bool ok = WiFi.softAP(cfg.deviceName, AP_PASSWORD, 1, 0, 4);
+  delay(100);
   localIP = "192.168.4.1";
 
   dnsServer.start(DNS_PORT, "*", apIP);
 
-  Serial.print(F("AP started: "));
+  Serial.print(F("AP start: "));
+  Serial.print(ok ? F("OK") : F("FAILED"));
+  Serial.print(F(" SSID="));
   Serial.print(cfg.deviceName);
   Serial.print(F(" (WPA2, password "));
   Serial.print(F(AP_PASSWORD));
   Serial.println(F(")"));
   Serial.println(F("Connect and visit http://192.168.4.1"));
+
+  webInterface.updateStatus(false, localIP.c_str(), false, false);
 
   char apMsg1[32];
   char apMsg2[32];

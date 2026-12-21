@@ -67,6 +67,16 @@ void BambuPrinter::update() {
   }
 }
 
+void BambuPrinter::handleWifiLost() {
+  if (mqttClient && mqttClient->connected()) {
+    mqttClient->disconnect();
+  }
+  if (tlsClient) tlsClient->stop();
+  if (tcpClient) tcpClient->stop();
+  state = PRINTER_DISCONNECTED;
+  printerOnline = false;
+}
+
 void BambuPrinter::reconnect() {
   if (!config.mqttEnabled || !mqttClient || !config.printerIP[0]) return;
 

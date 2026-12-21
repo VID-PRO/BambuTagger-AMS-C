@@ -56,6 +56,7 @@ public:
   float getAmsTemperature(uint8_t amsId) const;
   float getAmsHumidity(uint8_t amsId) const;
   void reconnect();
+  void handleWifiLost();
 
 private:
   void mqttCallback(char* topic, byte* payload, unsigned int length);
