@@ -65,6 +65,23 @@ struct SpoolInfo {
   char manufacturer[32];
   uint32_t lastSeen;
   bool tagReadSuccess;
+  // -- TigerTag extended fields (TigerTag RFID Guide v2.x) -----------------
+  uint32_t productId;           // ID Product (+4): 0xFFFFFFFF = TigerTag, else TigerTag+ catalogue id
+  uint8_t  ttIdType;            // ID Type (+12): 142 = Filament, 173 = Resin
+  char     ttTypeLabel[20];     // resolved ID Type label (Filament / Resin / ...)
+  uint8_t  ttColorAlpha;        // Color 1 alpha (+19)
+  uint8_t  ttColor2R, ttColor2G, ttColor2B; // Color 2 RGB (+36..+38)
+  uint8_t  ttColor3R, ttColor3G, ttColor3B; // Color 3 RGB (+40..+42)
+  char     color2Hex[9];        // "#RRGGBB" or empty
+  char     color3Hex[9];        // "#RRGGBB" or empty
+  char     aspects[48];         // "Aspect 1 / Aspect 2"
+  uint8_t  ttTagIndex;          // Tag index (+39 high nibble, 0 = unknown)
+  uint8_t  ttTagCount;          // Tag count (+39 low nibble, 0 = unknown)
+  uint32_t twinTimestamp;       // Twin Tag ID & Timestamp (+32): seconds since 2000-01-01 UTC
+  uint16_t transmissionDistanceRaw; // HueForge TD x 10 (+44)
+  char     customMessage[29];   // 28-byte UTF-8 custom message (+48), NUL-terminated
+  char     measureUnit[8];      // converted unit: "g" or "ml"
+  float    diameterMm;          // ID Diameter (+13) resolved to mm (0 on resin)
 };
 
 // --- System Configuration ---

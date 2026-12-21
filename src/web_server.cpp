@@ -402,6 +402,22 @@ void WebInterface::handleStatus() {
     slot["batchNumber"] = info.batchNumber;
     slot["manufacturer"] = info.manufacturer;
     slot["tagReadSuccess"] = info.tagReadSuccess;
+    // TigerTag extended fields
+    slot["productId"] = info.productId;
+    slot["idType"] = info.ttIdType;
+    slot["typeLabel"] = info.ttTypeLabel;
+    slot["colorAlpha"] = info.ttColorAlpha;
+    slot["color2Hex"] = info.color2Hex;
+    slot["color3Hex"] = info.color3Hex;
+    slot["aspects"] = info.aspects;
+    slot["tagIndex"] = info.ttTagIndex;
+    slot["tagCount"] = info.ttTagCount;
+    slot["twinTimestamp"] = info.twinTimestamp;
+    slot["transmissionDistanceRaw"] = info.transmissionDistanceRaw;
+    slot["transmissionDistance"] = info.transmissionDistanceRaw / 10.0f;
+    slot["measureUnit"] = info.measureUnit[0] ? info.measureUnit : "g";
+    slot["customMessage"] = info.customMessage;
+    slot["diameterMm"] = info.diameterMm;
   }
 
   JsonArray printerSlots = doc.createNestedArray("printerSlots");

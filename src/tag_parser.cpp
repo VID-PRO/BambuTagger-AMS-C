@@ -1,19 +1,10 @@
 #include "tag_parser.h"
+#include "tigertag_tables.h"
 #include <ArduinoJson.h>
 
 void TagParser::clear(SpoolInfo &info) {
+  memset(&info, 0, sizeof(info));
   info.present = false;
-  info.uid[0] = '\0';
-  info.materialType[0] = '\0';
-  info.detailedType[0] = '\0';
-  info.color[0] = '\0';
-  info.colorHex[0] = '\0';
-  info.remainingGrams = 0;
-  info.totalGrams = 0;
-  info.nozzleTempMin = 0;
-  info.nozzleTempMax = 0;
-  info.batchNumber[0] = '\0';
-  info.manufacturer[0] = '\0';
   info.tagReadSuccess = false;
 }
 
@@ -67,81 +58,167 @@ static uint16_t readU16BE(const uint8_t* d, int off) {
   return ((uint16_t)d[off] << 8) | d[off+1];
 }
 
+static const char* ttLookupEntry(const TigerTagEntry* arr, int count, uint32_t id) {
+  for (int i = 0; i < count; i++)
+    if ((uint32_t)arr[i].id == id) return arr[i].label;
+  return "";
+}
+static const char* ttLookupMatLabel(uint32_t id) {
+  for (int i = 0; i < ttMaterialsCount; i++)
+    if ((uint32_t)ttMaterials[i].id == id) return ttMaterials[i].label;
+  return "";
+}
+static const char* ttLookupBrand(uint32_t id) {
+  return ttLookupEntry(ttBrands, ttBrandsCount, id);
+}
+static const char* ttLookupAspect(uint8_t id) {
+  return ttLookupEntry(ttAspects, ttAspectsCount, id);
+}
+static const char* ttLookupTypeLabel(uint8_t id) {
+  return ttLookupEntry(ttTypes, ttTypesCount, id);
+}
+static float ttLookupDiameter(uint8_t id) {
+  for (int i = 0; i < ttDiametersCount; i++)
+    if (ttDiameters[i].id == id) return ttDiameters[i].mm;
+  return 0.0f;
+}
+static uint16_t ttClampU16(float v) {
+  if (v < 0.0f) return 0;
+  if (v > 65535.0f) return 65535;
+  return (uint16_t)(v + 0.5f);
+}
+// Convert a raw TigerTag measure value using its ID Unit:
+// weights -> grams, volumes -> millilitres; unknown/unset units default to g.
+static float ttConvertMeasure(uint32_t raw, uint8_t unitId, char* unitOut, size_t unitOutSize) {
+  const char* label = "";
+  for (int i = 0; i < ttUnitsCount; i++)
+    if ((uint8_t)ttUnits[i].id == unitId) { label = ttUnits[i].label; break; }
+  float v = (float)raw;
+  const char* out = "g";
+  if (strcmp(label, "mg") == 0)      { v /= 1000.0f; out = "g"; }
+  else if (strcmp(label, "kg") == 0) { v *= 1000.0f; out = "g"; }
+  else if (strcmp(label, "g") == 0)  { out = "g"; }
+  else if (strcmp(label, "ml") == 0) { out = "ml"; }
+  else if (strcmp(label, "cl") == 0) { v *= 10.0f; out = "ml"; }
+  else if (strcmp(label, "L") == 0)  { v *= 1000.0f; out = "ml"; }
+  else if (label[0])                 { out = label; }
+  if (unitOut && unitOutSize) {
+    strncpy(unitOut, out, unitOutSize - 1);
+    unitOut[unitOutSize - 1] = '\0';
+  }
+  return v;
+}
+// Copy a fixed-size NUL/space padded UTF-8 field (28-byte custom message)
+// without cutting a multi-byte character in half.
+static void copyUtf8Field(char* dst, size_t dstSize, const uint8_t* src, size_t srcLen) {
+  if (!dstSize) return;
+  size_t maxLen = srcLen < dstSize - 1 ? srcLen : dstSize - 1;
+  size_t n = 0;
+  while (n < maxLen && src[n] != 0) n++;
+  while (n > 0 && src[n - 1] == ' ') n--;
+  if (n > 0) {
+    size_t start = n;
+    while (start > 0 && (src[start - 1] & 0xC0) == 0x80) start--;
+    if (start > 0) {
+      uint8_t lead = src[start - 1];
+      size_t seq = (lead >= 0xF0) ? 4 : (lead >= 0xE0) ? 3 : (lead >= 0xC0) ? 2 : 1;
+      if (start - 1 + seq > n) n = start - 1;
+    } else {
+      n = 0;
+    }
+  }
+  memcpy(dst, src, n);
+  dst[n] = '\0';
+}
+
 bool TagParser::parseTigerTag(uint8_t* data, uint16_t length, const char* uid, SpoolInfo &info) {
   if (length < 48) return false;
   uint32_t magic = readU32BE(data, 0);
   if (magic != 0x5BF59264 && magic != 0xBC0FCB97 && magic != 0x6C41A2E1) return false;
 
-  const char* ttLabel = "TigerTag";
-  if (magic == 0xBC0FCB97) ttLabel = "TigerTag+";
-  else if (magic == 0x6C41A2E1) ttLabel = "TigerTag Init";
+  bool isInit = (magic == 0x6C41A2E1);
+  uint32_t productId = readU32BE(data, 4);
+  // Naming per spec: TigerTag+ is defined by a catalogue ID Product
+  // != 0xFFFFFFFF, not by the format id and not by a signature.
+  const char* ttLabel = isInit ? "TigerTag Init"
+                      : (productId != 0xFFFFFFFFUL ? "TigerTag+" : "TigerTag");
+  snprintf(info.detailedType, sizeof(info.detailedType), "%s", ttLabel);
+  info.productId = productId;
 
-  snprintf(info.colorHex, sizeof(info.colorHex), "%02X%02X%02X%02X",
-           data[16], data[17], data[18], data[19]);
+  uint8_t idType = data[12];
+  bool resin = (idType == 173);
+  info.ttIdType = idType;
+  const char* typeLabel = ttLookupTypeLabel(idType);
+  if (typeLabel[0]) snprintf(info.ttTypeLabel, sizeof(info.ttTypeLabel), "%s", typeLabel);
+  else snprintf(info.ttTypeLabel, sizeof(info.ttTypeLabel), "%u", (unsigned)idType);
+
+  uint8_t r = data[16], g = data[17], b = data[18], a = data[19];
+  snprintf(info.colorHex, sizeof(info.colorHex), "%02X%02X%02X%02X", r, g, b, a);
+  snprintf(info.color, sizeof(info.color), "#%02X%02X%02X", r, g, b);
+  info.ttColorAlpha = a;
 
   uint16_t matId = readU16BE(data, 8);
-  const char* matName = nullptr;
-  switch (matId) {
-    case 38219: matName = "PLA"; break;
-    case 24629: matName = "PLA HS"; break;
-    case 46591: matName = "PLA+"; break;
-    case 10602: matName = "PLA Silk"; break;
-    case 8345:  matName = "PLA+Silk"; break;
-    case 48310: matName = "PLA-CF"; break;
-    case 9456:  matName = "PLA Marble"; break;
-    case 48001: matName = "PLA Wood"; break;
-    case 38256: matName = "PETG"; break;
-    case 57469: matName = "PETG HF"; break;
-    case 7649:  matName = "PETG HS"; break;
-    case 55418: matName = "PETG-CF"; break;
-    case 34944: matName = "PETG-GF"; break;
-    case 20562: matName = "ABS"; break;
-    case 49074: matName = "ABS-GF"; break;
-    case 425:   matName = "ABS-CF"; break;
-    case 43518: matName = "TPU"; break;
-    case 48047: matName = "TPU HS"; break;
-    case 12844: matName = "ASA"; break;
-    case 49804: matName = "ASA-AF"; break;
-    case 27676: matName = "ASA-CF"; break;
-    case 30458: matName = "PC"; break;
-    case 59328: matName = "PA"; break;
-    case 39944: matName = "PA-CF"; break;
-    case 30594: matName = "PA-GF"; break;
-    case 30884: matName = "PP"; break;
-    case 50497: matName = "PP-CF"; break;
-    case 42962: matName = "PP-GF"; break;
-    case 9483:  matName = "PVA"; break;
-    case 34049: matName = "BVOH"; break;
-    case 26029: matName = "HIPS"; break;
-    case 3368:  matName = "PC-ABS"; break;
-    case 15041: matName = "PCTG"; break;
-    case 11053: matName = "PET-CF"; break;
-    case 9691:  matName = "EVA"; break;
-    default: break;
-  }
-  if (matName) snprintf(info.materialType, sizeof(info.materialType), "%s", matName);
-  else snprintf(info.materialType, sizeof(info.materialType), "%d", matId);
+  const char* matName = ttLookupMatLabel(matId);
+  if (matName[0]) snprintf(info.materialType, sizeof(info.materialType), "%s", matName);
+  else snprintf(info.materialType, sizeof(info.materialType), "%u", (unsigned)matId);
+
+  uint8_t asp1Id = data[10], asp2Id = data[11];
+  const char* asp1 = ttLookupAspect(asp1Id);
+  const char* asp2 = ttLookupAspect(asp2Id);
+  bool a1 = asp1Id != 0 && asp1Id != 255 && asp1[0] && strcmp(asp1, "-") != 0 && strcmp(asp1, "None") != 0;
+  bool a2 = asp2Id != 0 && asp2Id != 255 && asp2[0] && strcmp(asp2, "-") != 0 && strcmp(asp2, "None") != 0;
+  info.aspects[0] = '\0';
+  if (a1 && a2) snprintf(info.aspects, sizeof(info.aspects), "%s / %s", asp1, asp2);
+  else if (a1) snprintf(info.aspects, sizeof(info.aspects), "%s", asp1);
+  else if (a2) snprintf(info.aspects, sizeof(info.aspects), "%s", asp2);
 
   uint16_t brandId = readU16BE(data, 14);
-  snprintf(info.manufacturer, sizeof(info.manufacturer), "%d", brandId);
+  const char* brandName = ttLookupBrand(brandId);
+  if (brandName[0]) snprintf(info.manufacturer, sizeof(info.manufacturer), "%s", brandName);
+  else snprintf(info.manufacturer, sizeof(info.manufacturer), "%u", (unsigned)brandId);
 
-  snprintf(info.detailedType, sizeof(info.detailedType), "%s", ttLabel);
-
-  info.totalGrams = ((uint32_t)data[20] << 16) | ((uint32_t)data[21] << 8) | data[22];
-  if (length >= 80) {
-    info.remainingGrams = ((uint32_t)data[76] << 16) | ((uint32_t)data[77] << 8) | data[78];
+  uint32_t wRaw = ((uint32_t)data[20] << 16) | ((uint32_t)data[21] << 8) | data[22];
+  uint8_t unitId = data[23];
+  char unit[8] = {0};
+  info.totalGrams = ttClampU16(ttConvertMeasure(wRaw, unitId, unit, sizeof(unit)));
+  strncpy(info.measureUnit, unit, sizeof(info.measureUnit) - 1);
+  info.measureUnit[sizeof(info.measureUnit) - 1] = '\0';
+  if (length >= 79) {
+    uint32_t availRaw = ((uint32_t)data[76] << 16) | ((uint32_t)data[77] << 8) | data[78];
+    info.remainingGrams = ttClampU16(ttConvertMeasure(availRaw, unitId, nullptr, 0));
   } else {
     info.remainingGrams = info.totalGrams;
   }
 
   info.nozzleTempMin = readU16BE(data, 24);
   info.nozzleTempMax = readU16BE(data, 26);
-
-  if (length >= 76) {
-    char msg[29]; memcpy(msg, data + 48, 28); msg[28] = '\0';
-    for (int i = 27; i >= 0; i--) { if (msg[i] == ' ' || msg[i] == '\0') msg[i] = '\0'; else break; }
-    if (msg[0]) { strncat(info.manufacturer, " ", sizeof(info.manufacturer) - strlen(info.manufacturer) - 1); strncat(info.manufacturer, msg, sizeof(info.manufacturer) - strlen(info.manufacturer) - 1); }
+  info.twinTimestamp = readU32BE(data, 32);
+  if (length >= 40) {
+    info.ttTagIndex = data[39] >> 4;
+    info.ttTagCount = data[39] & 0x0F;
   }
+  info.color2Hex[0] = '\0';
+  info.color3Hex[0] = '\0';
+  info.ttColor2R = info.ttColor2G = info.ttColor2B = 0;
+  info.ttColor3R = info.ttColor3G = info.ttColor3B = 0;
+  info.transmissionDistanceRaw = 0;
+  info.diameterMm = 0.0f;
+  if (!resin && !isInit) {
+    info.diameterMm = ttLookupDiameter(data[13]);
+    if (length >= 39) {
+      info.ttColor2R = data[36]; info.ttColor2G = data[37]; info.ttColor2B = data[38];
+      if (info.ttColor2R || info.ttColor2G || info.ttColor2B)
+        snprintf(info.color2Hex, sizeof(info.color2Hex), "#%02X%02X%02X", info.ttColor2R, info.ttColor2G, info.ttColor2B);
+    }
+    if (length >= 43) {
+      info.ttColor3R = data[40]; info.ttColor3G = data[41]; info.ttColor3B = data[42];
+      if (info.ttColor3R || info.ttColor3G || info.ttColor3B)
+        snprintf(info.color3Hex, sizeof(info.color3Hex), "#%02X%02X%02X", info.ttColor3R, info.ttColor3G, info.ttColor3B);
+    }
+    if (length >= 46) info.transmissionDistanceRaw = readU16BE(data, 44);
+  }
+  info.customMessage[0] = '\0';
+  if (length >= 76) copyUtf8Field(info.customMessage, sizeof(info.customMessage), data + 48, 28);
 
   info.tagReadSuccess = true;
   return true;

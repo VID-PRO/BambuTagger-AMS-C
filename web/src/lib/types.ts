@@ -59,6 +59,22 @@ export interface SlotInfo {
   batchNumber: string;
   manufacturer: string;
   tagReadSuccess: boolean;
+  // TigerTag extended fields
+  productId?: number;
+  idType?: number;
+  typeLabel?: string;
+  colorAlpha?: number;
+  color2Hex?: string;
+  color3Hex?: string;
+  aspects?: string;
+  tagIndex?: number;
+  tagCount?: number;
+  twinTimestamp?: number;
+  transmissionDistanceRaw?: number;
+  transmissionDistance?: number;
+  measureUnit?: string;
+  customMessage?: string;
+  diameterMm?: number;
 }
 
 export interface PrinterSlot {

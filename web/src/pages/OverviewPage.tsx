@@ -3,7 +3,17 @@ import { ArrowRight, Droplets, Radio, RefreshCw, ScanLine, Send, Thermometer, Wi
 import { PageHeader, PageLoading } from '../components/PageHeader';
 import { Badge, Button, Callout, Card, MetaRow, ProgressBar, Slider } from '../components/ui';
 import { AMS_LABELS } from '../lib/types';
-import { formatBytes, formatHumidity, formatTemp, formatUptime, normalizeHex, remainPercent } from '../lib/format';
+import {
+  formatBytes,
+  formatHumidity,
+  formatTemp,
+  formatTigerTagDate,
+  formatTigerTagProductId,
+  formatTransmissionDistance,
+  formatUptime,
+  normalizeHex,
+  remainPercent,
+} from '../lib/format';
 import { useAmsc } from '../lib/store';
 
 function StatTile({
@@ -163,7 +173,13 @@ export function OverviewPage() {
         <div className="amsc-slot-grid">
           {s.slots.map((slot) => {
             const hex = normalizeHex(slot.colorHex);
+            const color2 = normalizeHex(slot.color2Hex);
+            const color3 = normalizeHex(slot.color3Hex);
             const pct = slot.totalGrams > 0 ? Math.round((slot.remainingGrams / slot.totalGrams) * 100) : null;
+            const productIdLabel = formatTigerTagProductId(slot.productId);
+            const tigerDate = formatTigerTagDate(slot.twinTimestamp);
+            const td = formatTransmissionDistance(slot.transmissionDistanceRaw);
+            const weightUnit = slot.measureUnit || 'g';
             return (
               <article key={slot.slot} className={`amsc-slot-card ${slot.present ? '' : 'is-empty'}`}>
                 <header className="amsc-slot-head">
@@ -189,19 +205,46 @@ export function OverviewPage() {
                   <>
                     {slot.detailedType && <div className="amsc-slot-type">{slot.detailedType}</div>}
                     <div className="amsc-slot-rows">
-                      <div><span>Farbe</span><strong>{slot.color || '—'}</strong></div>
+                      <div><span>Farbe</span><strong>{hex || slot.color || '—'}</strong></div>
+                      {color2 && (
+                        <div>
+                          <span>Farbe 2</span>
+                          <strong><span className="amsc-swatch" style={{ background: color2, marginRight: 6 }} />{color2}</strong>
+                        </div>
+                      )}
+                      {color3 && (
+                        <div>
+                          <span>Farbe 3</span>
+                          <strong><span className="amsc-swatch" style={{ background: color3, marginRight: 6 }} />{color3}</strong>
+                        </div>
+                      )}
+                      {slot.colorAlpha !== undefined && slot.colorAlpha > 0 && slot.colorAlpha !== 255 && (
+                        <div><span>Alpha</span><strong className="mono">0x{slot.colorAlpha.toString(16).toUpperCase().padStart(2, '0')}</strong></div>
+                      )}
                       <div><span>UID</span><strong className="mono">{slot.uid || '—'}</strong></div>
                       <div><span>Hersteller</span><strong>{slot.manufacturer || '—'}</strong></div>
+                      {slot.typeLabel && <div><span>Tag-Typ</span><strong>{slot.typeLabel}</strong></div>}
+                      {slot.aspects && <div><span>Aspekt</span><strong>{slot.aspects}</strong></div>}
+                      {productIdLabel && <div><span>Produkt-ID</span><strong className="mono">{productIdLabel}</strong></div>}
+                      {slot.diameterMm !== undefined && slot.diameterMm > 0 && (
+                        <div><span>Durchmesser</span><strong>{Number(slot.diameterMm).toFixed(2)} mm</strong></div>
+                      )}
+                      {td && <div><span>TD (HueForge)</span><strong>{td}</strong></div>}
+                      {tigerDate && <div><span>Herstellung</span><strong>{tigerDate}</strong></div>}
+                      {slot.tagCount !== undefined && slot.tagCount > 0 && (
+                        <div><span>Tag</span><strong>{slot.tagIndex || '?'} / {slot.tagCount}</strong></div>
+                      )}
                       <div><span>Charge</span><strong className="mono">{slot.batchNumber || '—'}</strong></div>
                       {(slot.nozzleTempMin || slot.nozzleTempMax) ? (
                         <div><span>Düse</span><strong>{slot.nozzleTempMin}–{slot.nozzleTempMax} °C</strong></div>
                       ) : null}
+                      {slot.customMessage && <div><span>Nachricht</span><strong>{slot.customMessage}</strong></div>}
                     </div>
                     {slot.totalGrams > 0 && (
                       <div className="amsc-slot-weight">
                         <div className="amsc-slot-weight-head">
                           <span>Restmenge</span>
-                          <strong>{slot.remainingGrams} g / {slot.totalGrams} g{pct !== null ? ` · ${pct} %` : ''}</strong>
+                          <strong>{slot.remainingGrams} {weightUnit} / {slot.totalGrams} {weightUnit}{pct !== null ? ` · ${pct} %` : ''}</strong>
                         </div>
                         <ProgressBar value={slot.remainingGrams} max={slot.totalGrams} tone={pct !== null && pct < 15 ? 'warning' : 'accent'} />
                       </div>
