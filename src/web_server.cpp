@@ -695,6 +695,10 @@ void WebInterface::handleOtaCheck() {
   DynamicJsonDocument doc(320);
   doc["current"] = FIRMWARE_VERSION;
 
+  // Free the MQTT/TLS heap before opening the GitHub HTTPS connection;
+  // otherwise mbedTLS can fail with "SSL - Memory allocation failed".
+  if (bambuPrinter) bambuPrinter->handleWifiLost();
+
   WiFiClientSecure client;
   client.setInsecure();
   client.setTimeout(15000);
