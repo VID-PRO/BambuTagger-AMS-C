@@ -291,6 +291,14 @@ void WebInterface::handleNotFound() {
 // ── JSON builders ───────────────────────────────────────────────────────────
 
 void WebInterface::addMetaJson(JsonObject o) {
+  // ESP.getSketchSize() reads the whole sketch from flash (~500 ms). The
+  // firmware size is static, so compute it once and cache it.
+  static uint32_t cachedFlashUsed = 0;
+  static uint32_t cachedFlashTotal = 0;
+  if (cachedFlashUsed == 0) {
+    cachedFlashUsed = (uint32_t)ESP.getSketchSize();
+    cachedFlashTotal = cachedFlashUsed + (uint32_t)ESP.getFreeSketchSpace();
+  }
   o["name"] = "BambuTagger-AMS-C";
   o["version"] = FIRMWARE_VERSION;
   o["repo"] = OTA_REPO;
@@ -303,8 +311,8 @@ void WebInterface::addMetaJson(JsonObject o) {
   o["maxAlloc"] = (uint32_t)ESP.getMaxAllocHeap();
   o["psramFree"] = (uint32_t)ESP.getFreePsram();
   o["psramTotal"] = (uint32_t)ESP.getPsramSize();
-  o["flashUsed"] = (uint32_t)ESP.getSketchSize();
-  o["flashTotal"] = (uint32_t)(ESP.getSketchSize() + ESP.getFreeSketchSpace());
+  o["flashUsed"] = cachedFlashUsed;
+  o["flashTotal"] = cachedFlashTotal;
 }
 
 void WebInterface::addConfigJson(JsonObject root, uint8_t ledBrightness) {

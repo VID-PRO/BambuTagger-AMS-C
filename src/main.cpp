@@ -53,6 +53,8 @@ char bmeDiag[128] = "not probed";
 bool wifiConnected = false;
 bool apMode = false;
 static uint8_t lastStaChannel = 1;   // last known 2.4 GHz channel of the router
+static bool wifiEventHookInstalled = false;
+static volatile int lastWifiRssi = 0;
 static bool bambuPrinterStarted = false;
 String localIP = "";
 const byte DNS_PORT = 53;
@@ -245,6 +247,7 @@ void loop() {
     if (!apMode) {
       if (st == WL_CONNECTED) {
         wifiLostAt = 0;
+        lastWifiRssi = WiFi.RSSI();
         rememberStaChannel();
         if (!wifiConnected) {
           wifiConnected = true;
@@ -305,10 +308,14 @@ void loop() {
           wifiConnected = true;
           wifiLostAt = 0;
           lastStaRetry = now;
+          WiFi.setSleep(WIFI_PS_NONE);
+          lastWifiRssi = WiFi.RSSI();
           Serial.print(F("WiFi connected (AP fallback)! IP: "));
           Serial.print(localIP);
           Serial.print(F(" ch="));
-          Serial.println(lastStaChannel);
+          Serial.print(lastStaChannel);
+          Serial.print(F(" rssi="));
+          Serial.println((int)lastWifiRssi);
           if (!bambuPrinterStarted) {
             bambuPrinter.begin(cfg);
             bambuPrinterStarted = true;
@@ -320,7 +327,7 @@ void loop() {
           ledManager.setAllLeds(LED_WIFI_CONNECTED);
           ledManager.update();
           webInterface.updateStatus(true, localIP.c_str(), false, false);
-        } else if (now - lastStaRetry >= 30000) {
+        } else if (now - lastStaRetry >= 10000) {
           lastStaRetry = now;
           Serial.print(F("AP mode: retrying STA connection on ch="));
           Serial.println(lastStaChannel);
@@ -390,9 +397,20 @@ void loop() {
       }
     }
   }
+
 }
 
 void connectWiFi() {
+  if (!wifiEventHookInstalled) {
+    WiFi.onEvent([](WiFiEvent_t event, WiFiEventInfo_t info) {
+      if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+        uint8_t reason = info.wifi_sta_disconnected.reason;
+        Serial.printf("WiFi STA disconnected: reason=%u (%s) rssi=%d\n", reason,
+                      WiFi.disconnectReasonName((wifi_err_reason_t)reason), (int)lastWifiRssi);
+      }
+    });
+    wifiEventHookInstalled = true;
+  }
   if (strlen(cfg.wifiSSID) == 0) {
     Serial.println(F("No WiFi credentials configured - starting AP"));
     wifiConnected = false;
@@ -426,10 +444,14 @@ void connectWiFi() {
     apMode = false;
     rememberStaChannel();
     localIP = WiFi.localIP().toString();
+    WiFi.setSleep(WIFI_PS_NONE);
+    lastWifiRssi = WiFi.RSSI();
     Serial.print(F("Connected! IP: "));
     Serial.print(localIP);
     Serial.print(F(" ch="));
-    Serial.println(lastStaChannel);
+    Serial.print(lastStaChannel);
+    Serial.print(F(" rssi="));
+    Serial.println((int)lastWifiRssi);
     displayManager.showOtaProgress("WiFi Connected", localIP.c_str());
 
     if (MDNS.begin(cfg.deviceName)) {
@@ -471,6 +493,14 @@ void startCaptivePortal() {
   Serial.print(lastStaChannel);
   Serial.println(F(")"));
   Serial.println(F("Connect and visit http://192.168.4.1"));
+
+  // Kick off the first STA attempt right away instead of waiting for the next
+  // periodic retry; run it on the AP's channel so AP+STA can share the radio.
+  if (wantStaRetry) {
+    WiFi.disconnect(false, false);
+    delay(20);
+    WiFi.begin(cfg.wifiSSID, cfg.wifiPassword, lastStaChannel);
+  }
 
   webInterface.updateStatus(false, localIP.c_str(), false, false);
 
